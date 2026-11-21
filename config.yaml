@@ -1,0 +1,67 @@
+# Cấu hình chung cho toàn bộ pipeline.
+# Mọi script trong scripts/ đọc file này (có thể override bằng --config).
+
+seed: 42
+
+data:
+  # StatsBomb Open Data – UEFA Euro 2024 (51 trận, có dữ liệu 360).
+  # Thêm nhiều giải bằng cách thêm phần tử vào danh sách.
+  competitions:
+    - competition_id: 55
+      season_id: 282
+      name: "UEFA Euro 2024"
+  use_360: false            # true: tải thêm freeze-frame 360 (chậm hơn)
+  raw_dir: data/raw
+  processed_dir: data/processed
+  max_matches: null         # giới hạn số trận để chạy thử nhanh (null = tất cả)
+
+preprocess:
+  pitch_length: 120.0       # StatsBomb pitch units
+  pitch_width: 80.0
+  min_events_per_possession: 3
+  min_passes_per_possession: 1
+  target: shot              # shot | goal  (possession dẫn đến cú sút / bàn thắng)
+  symmetric_cut: true       # bỏ cú sút VÀ các hành động thất bại cuối possession ở cả hai lớp (tránh lộ nhãn qua cách kết thúc)
+
+split:
+  train: 0.70
+  val: 0.15
+  test: 0.15
+
+xt:
+  grid_x: 12
+  grid_y: 8
+  n_iter: 50
+
+vaep_lite:
+  horizon: 10               # số hành động tiếp theo để gắn nhãn "dẫn đến sút"
+
+gnn:
+  model: gat                # gcn | gat
+  hidden: 64
+  layers: 3
+  heads: 4
+  dropout: 0.2
+  lr: 0.001
+  weight_decay: 0.0005
+  epochs: 60
+  batch_size: 64
+  patience: 10
+  run_ablation: true        # huấn luyện cả gcn và gat, báo cáo bảng so sánh
+
+explain:
+  algorithm: gnnexplainer   # gnnexplainer | pgexplainer
+  epochs: 100
+  lr: 0.01
+  max_possessions_per_match: null   # null = giải thích tất cả possession
+  stability_noise: 0.05
+  stability_samples: 3
+  fidelity_topk: 0.3        # tỉ lệ cạnh quan trọng nhất dùng cho fidelity
+
+hybrid:
+  centrality: pagerank      # weighted_degree | betweenness | pagerank | eigenvector | closeness  (chọn theo kết quả tuần 04/10–11/10)
+  alpha_grid_step: 0.05
+  ground_truth: xg_xa       # xg_xa | xt | vaep_lite
+  min_minutes_player: 30     # lọc cầu thủ thi đấu < 30 phút khi tối ưu α / báo cáo HC
+
+outputs_dir: outputs

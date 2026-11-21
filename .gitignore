@@ -1,0 +1,13 @@
+data/
+outputs/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.venv/
+
+# ghi chú nội bộ, không đưa lên repo
+docs/KE_HOACH_SHAPLEY.md
+scripts/tools/compare_with_dpkltn.py
+scripts/tools/check_overlap.py
+~$*
