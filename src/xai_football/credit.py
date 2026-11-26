@@ -94,11 +94,15 @@ def paired_test(r1: pd.Series, r2: pd.Series, n_boot: int = 2000, seed: int = 42
 # --------------------------------------------------------------------------- #
 # Độ ổn định: nửa số trận lẻ so với nửa số trận chẵn
 # --------------------------------------------------------------------------- #
-def split_half_stability(df: pd.DataFrame, cols: list[str], min_matches: int = 4, per90: bool = True,
+def split_half_stability(df: pd.DataFrame, cols: list[str], min_matches: int = 4, per90=True,
                          n_boot: int = 2000, seed: int = 42) -> pd.DataFrame:
     """Với cầu thủ có ≥ ``min_matches`` trận: xếp các trận theo match_id, tính điểm trung bình ở trận thứ
     1, 3, 5, … và ở trận thứ 2, 4, 6, …; trả Spearman giữa hai nửa trên toàn bộ cầu thủ (CI bootstrap theo cầu thủ).
-    ``per90``: chia điểm cho số phút × 90 trước khi lấy trung bình (điểm cộng dồn phụ thuộc thời gian thi đấu)."""
+    ``per90``: chia điểm cho số phút × 90 trước khi lấy trung bình (điểm cộng dồn phụ thuộc thời gian thi đấu).
+    Nhận ``True`` / ``False`` cho mọi cột, hoặc một tập tên cột: chỉ các cột đó được quy về 90 phút. Chỉ điểm CỘNG DỒN
+    (tổng qua possession / hành động) mới nên quy về 90 phút; điểm đã chuẩn hoá min-max trong đội hoặc centrality
+    thì không, vì chia một số đã chuẩn hoá cho số phút làm méo thứ hạng."""
+    per90_cols = set(cols) if per90 is True else set() if per90 is False else set(per90)
     d = df.sort_values(["player_id", "match_id"]).copy()
     d["k"] = d.groupby("player_id").cumcount()
     d["n"] = d.groupby("player_id")["match_id"].transform("size")
@@ -106,7 +110,8 @@ def split_half_stability(df: pd.DataFrame, cols: list[str], min_matches: int = 4
     rng = np.random.default_rng(seed)
     rows = []
     for c in cols:
-        val = d[c] * 90.0 / d["minutes"].clip(lower=1.0) if per90 and "minutes" in d else d[c]
+        use90 = c in per90_cols and "minutes" in d
+        val = d[c] * 90.0 / d["minutes"].clip(lower=1.0) if use90 else d[c]
         t = d.assign(v=val)
         odd = t[t.k % 2 == 0].groupby("player_id")["v"].mean()
         even = t[t.k % 2 == 1].groupby("player_id")["v"].mean()
@@ -119,8 +124,42 @@ def split_half_stability(df: pd.DataFrame, cols: list[str], min_matches: int = 4
             if np.std(a[i]) > 0 and np.std(b[i]) > 0:
                 bs.append(spearmanr(a[i], b[i]).correlation)
         rows.append({"column": c, "rho_split_half": float(rho), "ci_low": float(np.percentile(bs, 2.5)) if bs else np.nan,
-                     "ci_high": float(np.percentile(bs, 97.5)) if bs else np.nan, "n_players": int(len(both))})
+                     "ci_high": float(np.percentile(bs, 97.5)) if bs else np.nan, "n_players": int(len(both)),
+                     "per90": bool(use90)})
     return pd.DataFrame(rows)
+
+
+def _halves(df: pd.DataFrame, col: str, min_matches: int, per90: bool) -> pd.DataFrame:
+    """Điểm trung bình của mỗi cầu thủ ở các trận thứ lẻ (a) và thứ chẵn (b), cầu thủ có ≥ ``min_matches`` trận."""
+    d = df.sort_values(["player_id", "match_id"]).copy()
+    d["k"] = d.groupby("player_id").cumcount()
+    d["n"] = d.groupby("player_id")["match_id"].transform("size")
+    d = d[d["n"] >= min_matches]
+    d["v"] = d[col] * 90.0 / d["minutes"].clip(lower=1.0) if per90 else d[col]
+    odd = d[d.k % 2 == 0].groupby("player_id")["v"].mean()
+    even = d[d.k % 2 == 1].groupby("player_id")["v"].mean()
+    return pd.concat([odd, even], axis=1, keys=["a", "b"]).dropna()
+
+
+def stability_difference(df: pd.DataFrame, col_a: str, col_b: str, per90_a: bool = True, per90_b: bool = True,
+                         min_matches: int = 4, n_boot: int = 2000, seed: int = 42) -> dict:
+    """Hiệu độ ổn định hai nửa (col_a − col_b) trên CÙNG tập cầu thủ, CI bootstrap 95% lấy mẫu lại theo cầu thủ
+    (ghép cặp: mỗi lần lấy mẫu dùng chung chỉ số cầu thủ cho cả hai cách chấm). ``p_boot`` = tỉ lệ hai phía các lần
+    bootstrap có hiệu trái dấu với hiệu quan sát."""
+    ha, hb = _halves(df, col_a, min_matches, per90_a), _halves(df, col_b, min_matches, per90_b)
+    idx = ha.index.intersection(hb.index)
+    a, b = ha.loc[idx].to_numpy(), hb.loc[idx].to_numpy()
+    obs = spearmanr(a[:, 0], a[:, 1]).correlation - spearmanr(b[:, 0], b[:, 1]).correlation
+    rng = np.random.default_rng(seed)
+    diffs = []
+    for _ in range(n_boot):
+        i = rng.integers(0, len(idx), len(idx))
+        if min(np.std(a[i, 0]), np.std(a[i, 1]), np.std(b[i, 0]), np.std(b[i, 1])) > 0:
+            diffs.append(spearmanr(a[i, 0], a[i, 1]).correlation - spearmanr(b[i, 0], b[i, 1]).correlation)
+    diffs = np.asarray(diffs)
+    p = float(min(1.0, 2 * min((diffs <= 0).mean(), (diffs >= 0).mean()))) if len(diffs) else float("nan")
+    return {"diff": float(obs), "ci_low": float(np.percentile(diffs, 2.5)), "ci_high": float(np.percentile(diffs, 97.5)),
+            "p_boot": p, "n_players": int(len(idx))}
 
 
 # --------------------------------------------------------------------------- #

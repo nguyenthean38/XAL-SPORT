@@ -82,6 +82,33 @@ def shapley_from_values(v: np.ndarray) -> np.ndarray:
     return phi
 
 
+def interaction_from_values(v: np.ndarray) -> np.ndarray:
+    """Chỉ số tương tác Shapley (Grabisch & Roubens, 1999) cho mọi cặp người chơi, từ bảng v [2^n].
+
+        I_ij = Σ_{S ⊆ N∖{i,j}} |S|!·(n−|S|−2)!/(n−1)! · ( v(S∪{i,j}) − v(S∪{i}) − v(S∪{j}) + v(S) )
+
+    I_ij > 0: có cả hai thì giá trị tăng nhiều hơn tổng mức tăng của từng người (bổ trợ nhau);
+    I_ij < 0: hai người thay thế được cho nhau; trò chơi cộng tính cho I_ij = 0 với mọi cặp.
+    Trả ma trận đối xứng [n, n], đường chéo = 0. Chính xác, O(n²·2^n)."""
+    v = np.asarray(v, dtype=np.float64).ravel()
+    n = int(round(np.log2(len(v))))
+    if len(v) != 1 << n:
+        raise ValueError("độ dài v phải là luỹ thừa của 2")
+    out = np.zeros((n, n), dtype=np.float64)
+    if n < 2:
+        return out
+    member, size, _ = _tables(n)
+    codes = np.arange(1 << n, dtype=np.int64)
+    weight = np.array([factorial(s) * factorial(n - s - 2) / factorial(n - 1) for s in range(n - 1)], dtype=np.float64)
+    for i in range(n):
+        for j in range(i + 1, n):
+            rest = codes[~member[:, i] & ~member[:, j]]     # các nhóm S không chứa i lẫn j
+            bi, bj = 1 << i, 1 << j
+            delta = v[rest | bi | bj] - v[rest | bi] - v[rest | bj] + v[rest]
+            out[i, j] = out[j, i] = np.sum(weight[size[rest]] * delta)
+    return out
+
+
 def efficiency_gap(phi: np.ndarray, v: np.ndarray) -> float:
     """|Σφ − (v(N) − v(∅))| – phải ≈ 0."""
     return float(abs(np.sum(phi) - (v[-1] - v[0])))

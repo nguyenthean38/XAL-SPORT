@@ -22,6 +22,7 @@ preprocess:
   min_passes_per_possession: 1
   target: shot              # shot | goal  (possession dẫn đến cú sút / bàn thắng)
   symmetric_cut: true       # bỏ cú sút VÀ các hành động thất bại cuối possession ở cả hai lớp (tránh lộ nhãn qua cách kết thúc)
+  drop_shootout: true       # bỏ loạt sút luân lưu (period 5): không thuộc pha bóng nào, làm lệch xG + xA, xT, VAEP-lite
 
 split:
   train: 0.70

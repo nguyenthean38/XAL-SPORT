@@ -286,6 +286,12 @@ class Results:
         self.sh_stab_t = read_csv(st / "stability.csv") if st else None
         self.sh_del_t = read_csv(st / "deletion_test.csv") if st else None
         self.sh_info_t = json.load(open(st / "run_info.json", encoding="utf-8")) if st and (st / "run_info.json").exists() else None
+        # ---- đối chứng và kiểm tra độ vững (bước 14–17); hậu tố _t = giải thứ hai ----
+        for name in ("vaep_shap_comparison", "vaep_shap_coverage", "credit_profile", "interaction_summary",
+                     "interaction_top_pairs", "interaction_bottom_pairs", "seed_robustness", "seed_agreement"):
+            setattr(self, name, read_csv(s / f"{name}.csv"))
+            setattr(self, name + "_t", read_csv(st / f"{name}.csv") if st else None)
+        self.vsel = json.load(open(s / "vaep_shap_selection.json", encoding="utf-8")) if (s / "vaep_shap_selection.json").exists() else None
 
     @staticmethod
     def row(df, col):
@@ -421,7 +427,9 @@ def section_shapley_method(D, R):
     D.bullet("**Tương quan với xG + xA**: Spearman theo (trận, đội), kiểm định ghép cặp (bootstrap 2 000 lần, Wilcoxon) giữa "
              "Shapley và từng phương pháp. xGChain chứa xG của chính cú sút nên có lợi thế vòng tròn với nhãn này.")
     D.bullet("**Độ ổn định**: với cầu thủ có từ 4 trận trở lên, Spearman giữa điểm trung bình mỗi 90 phút ở các trận thứ lẻ "
-             "và ở các trận thứ chẵn. Một chỉ số đo năng lực thì phải lặp lại được giữa các trận.")
+             "và ở các trận thứ chẵn. Một chỉ số đo năng lực thì phải lặp lại được giữa các trận. Mọi cách chấm được đo trên "
+             "**điểm cộng dồn gốc** của nó (với GNNExplainer là XAI_raw, không phải XAI_norm đã chuẩn hoá min-max trong đội); "
+             "PageRank không phải điểm cộng dồn nên lấy trung bình theo trận, không quy về 90 phút.")
     D.bullet("**Xoá cầu thủ**: trên possession test, bỏ 1 hoặc 2 cầu thủ quan trọng nhất theo từng cách chấm rồi đo mức giảm "
              "của ŷ, so với chọn ngẫu nhiên (kỳ vọng chính xác trên mọi cách chọn) và với mức giảm lớn nhất có thể.")
 
@@ -478,7 +486,8 @@ def section_shapley_results(D, R, S):
     D.table(f"So sánh các cách ghi công trên tập test ({n_tm} đội-trận): Spearman với xG + xA; hai cột cuối là kiểm định ghép cặp Shapley trừ phương pháp",
             ["Phương pháp", "ρ TB", "ρ std", "CI 95% hiệu (Shapley − pp)", "Wilcoxon p"], rows, [2.9, 0.6, 0.6, 1.7, 0.8], bold_rows=[0])
     better = [METHOD_LABEL[c] for c in order[1:] if R.row(cmp_, c).shapley_minus_this_wilcoxon_p < 0.05 and R.row(cmp_, c).shapley_minus_this_diff_mean > 0]
-    D.p(f"Điểm Shapley đạt ρ = **{f3(S['sel'].rho_mean)}**, cao nhất trong các phương pháp. So với điểm GNNExplainer "
+    D.p(f"Điểm Shapley đạt ρ = **{f3(S['sel'].rho_mean)}**, cao nhất trong các phương pháp của bảng này (mục 5.8 và 5.9 bổ sung "
+        f"các đối chứng mạnh hơn). So với điểm GNNExplainer "
         f"({f3(S['gx'].rho_mean)}): {S['vs_gx']}. Với {n_tm} đội-trận, đồ án **không** kết luận Shapley tương quan với xG + xA "
         "tốt hơn GNNExplainer; hai cách ngang nhau trên tiêu chí này. Shapley cao hơn có ý nghĩa thống kê so với: "
         + "; ".join(better) + ". "
@@ -499,14 +508,21 @@ def section_shapley_results(D, R, S):
     n_pl_t = int(S["stab_sel_t"].n_players) if S["stab_sel_t"] is not None else 0
     D.table(f"Độ ổn định: Spearman giữa điểm mỗi 90 phút ở các trận thứ lẻ và các trận thứ chẵn (cầu thủ ≥ 4 trận; Euro 2024 n = {n_pl}, World Cup 2022 n = {n_pl_t}; CI bootstrap 95% theo cầu thủ)",
             ["Phương pháp", "Euro 2024", "CI 95%", "World Cup 2022", "CI 95%"], rows, [2.9, 0.9, 1.1, 1.1, 1.1], bold_rows=[0])
-    D.p(f"Điểm Shapley là chỉ số **ổn định nhất**: {f2(S['stab_sel'].rho_split_half)} trên Euro 2024, so với "
+    pr_s, pr_t = R.row(st, "c_norm"), R.row(R.sh_stab_t, "c_norm")
+    D.p(f"Trong bảng này điểm Shapley có độ ổn định cao nhất: {f2(S['stab_sel'].rho_split_half)} trên Euro 2024, so với "
         f"{f2(S['stab_gx'].rho_split_half)} của điểm GNNExplainer và {f2(R.row(st, 'xg_xa').rho_split_half)} của chính nhãn xG + xA"
         + ("; khoảng tin cậy của Shapley và GNNExplainer trên Euro không chồng nhau. " if S["stab_sel"].ci_low > S["stab_gx"].ci_high
-           else "; khoảng tin cậy của hai cách trên Euro có chồng nhau một phần. ") +
+           else "; khoảng tin cậy của hai cách trên Euro có chồng nhau một phần (kiểm định ghép cặp ở mục 5.9). ") +
+        (f"PageRank cũng ổn định ({f2(pr_s.rho_split_half)}" + (f", World Cup {f2(pr_t.rho_split_half)}" if pr_t is not None else "")
+         + ") vì nó đo khối lượng chuyền bóng, một đặc điểm ít đổi giữa các trận, nhưng gần như không liên quan tới xG + xA; "
+         "ổn định là điều kiện cần chứ không đủ. " if pr_s is not None else "") +
         "xGChain và xGBuildup kém ổn định nhất vì phụ "
-        "thuộc vào việc đội có tạo ra cú sút trong trận đó hay không. Cần lưu ý hai điều khi đọc bảng này: phần lớn các trận "
-        "Euro thuộc tập train của GNN (điều này đúng với cả Shapley lẫn GNNExplainer, và cột World Cup là dữ liệu mô hình "
-        "chưa từng thấy); và một phần độ ổn định đến từ vị trí thi đấu, vì tiền đạo có điểm cao hơn hậu vệ ở mọi trận.")
+        "thuộc vào việc đội có tạo ra cú sút trong trận đó hay không. Cần lưu ý ba điều khi đọc bảng này. Thứ nhất, phần lớn các "
+        "trận Euro thuộc tập train của GNN (đúng với cả Shapley lẫn GNNExplainer), nên **cột World Cup, nơi mọi trận đều chưa "
+        "từng thấy, là con số chính**. Thứ hai, một phần độ ổn định đến từ vị trí thi đấu, vì tiền đạo có điểm cao hơn hậu vệ ở "
+        "mọi trận. Thứ ba, bản báo cáo ngày 21/11 ghi độ ổn định của GNNExplainer là 0.65 trên Euro vì đã đo trên XAI_norm (điểm "
+        "đã chuẩn hoá min-max trong đội rồi mới chia cho số phút); đo trên điểm gốc XAI_raw như các cách khác thì được con số "
+        "trong bảng. Khoảng cách với Shapley hẹp lại nhưng không mất.")
     # --- xoá cầu thủ ---
     dl = R.sh_del
     rows = []
@@ -553,7 +569,8 @@ def section_shapley_results(D, R, S):
             "và thủ môn xếp thấp hơn nhiều: mô hình dự đoán khả năng dẫn đến cú sút nên điểm Shapley đo **đóng góp tấn công**, "
             "không đo phòng ngự. xGBuildup và xGChain khớp với đội hình tiêu biểu hơn Shapley ở phép kiểm tra này; hai chỉ số đó "
             "cộng dồn theo số possession có sút của đội nên ưu ái cầu thủ của các đội đi sâu, và sáu trong mười một cầu thủ là "
-            "của đội vô địch.")
+            "của đội vô địch. Điểm cả giải của GNNExplainer ở đây là tổng XAI_raw qua các trận; phép kiểm tra này **không** "
+            "phân biệt được Shapley với GNNExplainer.")
 
 
 def section_shapley_generalisation(D, R, S):
@@ -587,6 +604,314 @@ def section_shapley_generalisation(D, R, S):
         + (f"Phép thử xoá cầu thủ lặp lại cùng hình mẫu: bỏ cầu thủ Shapley cao nhất làm ŷ giảm "
            f"{f3(del_value(dl, 'shapley_' + S['mode'], 1, S['mode']))}, theo GNNExplainer {f3(del_value(dl, 'gnnexplainer', 1, S['mode']))}, "
            f"ngẫu nhiên {f3(del_value(dl, 'random', 1, S['mode']))}." if dl is not None else ""))
+
+
+# =============================================================================
+# đối chứng và kiểm tra độ vững (bước 14–17)
+# =============================================================================
+PROFILE_LABEL = {"leave_one_out": "Bỏ-một-người trên GNN: v(N) − v(N∖i)", "solo": "Một mình trên GNN: v({i}) − v(∅)",
+                 "xai_norm": "GNNExplainer (trọng số cạnh quy về cầu thủ)",
+                 "vshap_state": "TreeSHAP trên VAEP-lite, chia dự đoán của possession",
+                 "vshap_action": "TreeSHAP trên VAEP-lite, cộng qua mọi hành động",
+                 "vshap_action_all": "TreeSHAP trên VAEP-lite, mọi hành động, cả ba khối",
+                 "vaep_contrib": "Đóng góp VAEP-lite gốc, Σ V(a)", "xt_contrib": "Đóng góp xT", "xgchain": "xGChain",
+                 "c_norm": "PageRank trên mạng chuyền bóng cả trận"}
+
+
+def cov_value(df, prefix: str) -> float:
+    """Giá trị của dòng có ``measure`` bắt đầu bằng ``prefix`` trong vaep_shap_coverage.csv."""
+    if df is None:
+        return float("nan")
+    r = df[df.measure.str.startswith(prefix)]
+    return float(r.value.iloc[0]) if len(r) else float("nan")
+
+
+def inter_row(df, prefix: str):
+    if df is None:
+        return None
+    r = df[df.group.str.startswith(prefix)]
+    return r.iloc[0] if len(r) else None
+
+
+def controls_summary(R, S) -> str:
+    """Hai câu về các đối chứng của bước 14–17 cho phần Tóm tắt (chuỗi rỗng nếu chưa chạy)."""
+    pf = R.credit_profile_t if R.credit_profile_t is not None else R.credit_profile
+    if pf is None or R.vsel is None:
+        return ""
+    where = "World Cup 2022" if R.credit_profile_t is not None else "test Euro 2024"
+    g = lambda c: R.row(pf, c)
+    me, v, so, lo = g(S["col"]), g(R.vsel["selected"]), g("solo"), g("leave_one_out")
+    sa = R.seed_agreement
+    return (f"Đối chứng dùng TreeSHAP trên VAEP-lite cho tương quan với xG + xA ngang Shapley ({f3(v.rho_xg_xa)} so với "
+            f"{f3(me.rho_xg_xa)} trên {where}) nhưng chỉ chia công cho tối đa ba người thực hiện các hành động cuối: "
+            f"{pct(v.zero_share)} cầu thủ tham gia nhận đúng 0, và những người không sút, không chuyền quyết định chỉ nhận "
+            f"{pct(v.share_nonfinisher)} tổng điểm (Shapley: {pct(me.share_nonfinisher)}). Trong các cách chấm trên GNN, chỉ Shapley "
+            f"cộng đủ thành dự đoán (bỏ-một-người {pct(lo.sum_ratio)}, một mình {pct(so.sum_ratio)}). "
+            + (f"Điểm Shapley của cầu thủ giữ nguyên khi đổi seed huấn luyện (tương quan xếp hạng cả giải {f2(sa.season_p90_spearman.min())}"
+               f"–{f2(sa.season_p90_spearman.max())}). " if sa is not None else ""))
+
+
+def section_controls_method(D, R):
+    D.h("4.6. Đối chứng và kiểm tra độ vững của cách chia công", 2)
+    D.p("Mục 4.5 so Shapley với các chỉ số có sẵn. Bốn phép dưới đây kiểm tra chính lựa chọn phương pháp: có cần GNN không, có "
+        "cần xét mọi nhóm con không, và kết quả có phụ thuộc vào một lần huấn luyện không. Không phép nào huấn luyện lại GNN.")
+    D.p("**(a) TreeSHAP trên VAEP-lite.** VAEP-lite dự đoán tốt hơn GAT và là mô hình cây, nên giải thích được bằng TreeSHAP "
+        "(Lundberg et al., 2020). Mỗi trạng thái của VAEP-lite có 46 đặc trưng: 14 của hành động hiện tại và 16 của mỗi hành động "
+        "trong hai hành động liền trước. Để ra điểm cầu thủ, 12 đặc trưng mô tả một hành động (loại, toạ độ, hướng, khoảng cách "
+        "và góc tới khung thành, kết quả, bị áp sát) được quy về người thực hiện hành động đó; hành động trước của đối phương "
+        "vào một ô chung; thời gian, hiệp, khoảng cách thời gian và cờ cùng đội vào ô bối cảnh. Ba biến thể: (A) chia **dự đoán "
+        "của cả possession** bằng TreeSHAP can thiệp trên thang xác suất; (B) với mọi hành động của possession, cộng phần TreeSHAP "
+        "của khối \"hành động hiện tại\" cho người thực hiện (thang log-odds); (C) như B nhưng tính cả hai khối hành động trước. "
+        "Biến thể kết luận chọn trên validation như với Shapley. Trên World Cup 2022, VAEP-lite khớp trên train của Euro được áp "
+        "dụng nguyên trạng, giống cách dùng GNN.")
+    D.p("Với biến thể A có một hệ quả toán học: điểm possession của VAEP-lite là Σ V(a) với V(a) = P_i − P_{i−1}, tổng này lồng "
+        "nhau nên bằng đúng P tại hành động cuối trước điểm cắt. Chia từng V(a) bằng TreeSHAP rồi cộng lại, các số hạng của "
+        "những hành động ở giữa triệt tiêu nhau. Vì vậy chia dự đoán của possession theo TreeSHAP chỉ có thể ghi công cho những "
+        "người thực hiện **ba hành động cuối**, bất kể possession dài bao nhiêu.")
+    D.p("**(b) Hai cách chấm không xét mọi nhóm con.** Từ cùng bảng v(S) của GNN: *bỏ-một-người* v(N) − v(N∖{i}), tức phép che "
+        "(occlusion) thường dùng để giải thích mô hình, và *một mình* v({i}) − v(∅). Giá trị Shapley là trung bình của đóng góp "
+        "biên qua mọi kích thước nhóm; hai cách này là hai đầu mút của trung bình đó (nhóm lớn nhất và nhóm rỗng).")
+    D.p("**(c) Chỉ số tương tác Shapley** (Grabisch & Roubens, 1999) giữa hai cầu thủ i, j của một possession, tính chính xác từ "
+        "cùng bảng v(S):")
+    D.formula("I_ij = Σ_{S ⊆ N∖{i,j}}  |S|!·(n − |S| − 2)! / (n − 1)!  ·  ( v(S ∪ {i,j}) − v(S ∪ {i}) − v(S ∪ {j}) + v(S) )")
+    D.p("I_ij > 0 nghĩa là có cả hai thì xác suất tăng nhiều hơn tổng mức tăng của từng người; I_ij < 0 nghĩa là hai người thay "
+        "thế được cho nhau; trò chơi cộng tính cho I_ij = 0 với mọi cặp.")
+    D.p("**(d) Độ vững theo seed.** Shapley được tính lại trên hai mô hình GAT seed 43 và 44 đã lưu ở bước huấn luyện (cùng dữ "
+        "liệu và siêu tham số, khác khởi tạo), rồi đo mức đồng thuận giữa ba bộ điểm.")
+    D.p("**(e) Hồ sơ nhiều tiêu chí.** xG + xA chỉ ghi nhận người sút và người chuyền cuối, nên một cách chấm dồn công cho người "
+        "chạm bóng cuối sẽ tương quan cao với nó. Vì vậy mỗi cách chấm được đo thêm ở những chỗ xG + xA không nhìn thấy. *Người "
+        "kết thúc* của một possession là người sút cú sút đầu tiên và người chuyền quyết định của cú sút đó, lấy từ dữ liệu "
+        "StatsBomb; các mô hình không thấy hai sự kiện này vì đặc trưng bị cắt trước cú sút. Các tiêu chí: (1) Spearman với "
+        "xG + xA; (2) chỉ trong nhóm cầu thủ có xG + xA = 0 ở trận đó, Spearman với xGBuildup theo (trận, đội) có ít nhất 4 "
+        "cầu thủ như vậy, đo khả năng phân biệt những người triển khai bóng; (3) độ ổn định hai nửa; (4) trong possession có "
+        "sút, phần điểm chia cho những người không kết thúc; (5) tỉ lệ cầu thủ tham gia nhận đúng 0; (6) tổng điểm các cầu thủ "
+        "chia cho ŷ − v(∅); (7) mức giảm ŷ khi bỏ cầu thủ điểm cao nhất.")
+
+
+def section_controls_results(D, R, S):
+    sel = S["col"]
+    vc, vct = R.vaep_shap_comparison, R.vaep_shap_comparison_t
+    pf, pft = R.credit_profile, R.credit_profile_t
+    if vc is None or pf is None:
+        return
+    vsel = R.vsel["selected"] if R.vsel else "vshap_state"
+    cv, cvt = R.vaep_shap_coverage, R.vaep_shap_coverage_t
+
+    # ------------------------------------------------------------ 5.8 TreeSHAP trên VAEP-lite
+    D.h("5.8. Đối chứng: TreeSHAP trên VAEP-lite thay cho Shapley trên GNN", 2)
+    rows = []
+    for c in [sel, "vshap_state", "vshap_action", "vshap_action_all", "vaep_contrib"]:
+        r, rt = R.row(vc, c), R.row(vct, c)
+        if r is None:
+            continue
+        name = "Giá trị Shapley trên GNN" if c == sel else PROFILE_LABEL[c] + (" (chọn trên val)" if c == vsel else "")
+        rows.append([name, f3(r.rho_mean), "–" if c == sel else fp(r.shapley_minus_this_wilcoxon_p),
+                     f3(rt.rho_mean) if rt is not None else "–",
+                     "–" if c == sel or rt is None else fp(rt.shapley_minus_this_wilcoxon_p),
+                     f2(r.stability), f2(rt.stability) if rt is not None else "–"])
+    n_e = int(R.row(vc, sel).n_team_matches); n_w = int(R.row(vct, sel).n_team_matches) if vct is not None else 0
+    D.table(f"TreeSHAP trên VAEP-lite so với Shapley trên GNN: Spearman với xG + xA (Euro test {n_e} đội-trận, World Cup {n_w} đội-trận; "
+            "p là Wilcoxon ghép cặp so với Shapley) và độ ổn định hai nửa",
+            ["Cách chấm", "ρ Euro", "p", "ρ World Cup", "p", "Ổn định Euro", "Ổn định WC"], rows,
+            [2.9, 0.6, 0.6, 0.8, 0.6, 0.8, 0.8], size=9.5, bold_rows=[0])
+    a, at = R.row(vc, vsel), R.row(vct, vsel)
+    b, bt_ = R.row(vc, "vshap_action"), R.row(vct, "vshap_action")
+    D.p(f"**Về tương quan với xG + xA, TreeSHAP trên VAEP-lite không kém Shapley trên GNN.** Biến thể được chọn trên validation "
+        f"(chia dự đoán của possession) đạt {f3(a.rho_mean)} trên test Euro so với {f3(R.row(vc, sel).rho_mean)} của Shapley "
+        f"({fpp(a.shapley_minus_this_wilcoxon_p)})"
+        + (f", và {f3(at.rho_mean)} so với {f3(R.row(vct, sel).rho_mean)} trên World Cup (hiệu Shapley trừ TreeSHAP "
+           f"{at.shapley_minus_this_diff_mean:+.3f}, CI 95% [{at.shapley_minus_this_ci_low:+.3f}, {at.shapley_minus_this_ci_high:+.3f}], "
+           f"{fpp(at.shapley_minus_this_wilcoxon_p)})" if at is not None else "")
+        + ". Đồ án ghi nhận kết quả này: nếu mục tiêu chỉ là một điểm số tương quan với xG + xA thì không cần GNN. Cả hai cách "
+        f"đều cao hơn hẳn đóng góp VAEP-lite gốc ({f3(R.row(vc, 'vaep_contrib').rho_mean)}).")
+    crow = [("Số cầu thủ trung bình của một possession", "số cầu thủ trung bình của một possession", f2),
+            ("TreeSHAP-VAEP: số cầu thủ trung bình nhận phần khác 0", "TreeSHAP-VAEP: số cầu thủ trung bình nhận phần khác 0", f2),
+            ("TreeSHAP-VAEP: số cầu thủ nhiều nhất nhận phần khác 0", "TreeSHAP-VAEP: số cầu thủ nhiều nhất nhận phần khác 0", lambda v: f"{v:.0f}"),
+            ("TreeSHAP-VAEP: cầu thủ tham gia nhận đúng 0", "TreeSHAP-VAEP: tỉ lệ cầu thủ tham gia possession nhận phần = 0", pct),
+            ("Shapley trên GNN: cầu thủ tham gia nhận đúng 0", "Shapley trên GNN: tỉ lệ cầu thủ tham gia possession nhận phần = 0", pct),
+            ("TreeSHAP-VAEP: tỉ trọng điểm của người thực hiện hành động cuối", "TreeSHAP-VAEP: tỉ trọng |phần| thuộc về người thực hiện hành động cuối", pct),
+            ("TreeSHAP-VAEP: tỉ trọng của cầu thủ được nhiều nhất trong possession", "TreeSHAP-VAEP: tỉ trọng |phần| trung bình của cầu thủ được nhiều nhất", pct),
+            ("Shapley trên GNN: tỉ trọng của cầu thủ được nhiều nhất trong possession", "Shapley trên GNN: tỉ trọng |phần| trung bình của cầu thủ được nhiều nhất", pct),
+            ("TreeSHAP-VAEP: sai lệch cộng tính trung bình (thang xác suất)", "TreeSHAP-VAEP: sai lệch cộng tính trung bình", lambda v: f"{v:.4f}")]
+    rows = [[lab, fmt(cov_value(cv, key)) if not np.isnan(cov_value(cv, key)) else "–",
+             fmt(cov_value(cvt, key)) if not np.isnan(cov_value(cvt, key)) else "–"] for lab, key, fmt in crow]
+    D.table("Ai được chia công trong một possession: TreeSHAP trên VAEP-lite (biến thể A) so với Shapley trên GNN, trên mọi possession có đồ thị",
+            ["Chỉ tiêu", "Euro 2024", "World Cup 2022"], rows, [4.0, 1.2, 1.2], aligns=["left", "center", "center"])
+    pv, pvt = R.row(pf, vsel), R.row(pft, vsel)
+    ps, pst = R.row(pf, sel), R.row(pft, sel)
+    D.p(f"**Khác biệt nằm ở chỗ công được chia cho ai.** Một possession có trung bình {f2(cov_value(cv, 'số cầu thủ trung bình của một possession'))} "
+        f"cầu thủ, nhưng TreeSHAP trên VAEP-lite chỉ chia cho trung bình {f2(cov_value(cv, 'TreeSHAP-VAEP: số cầu thủ trung bình nhận phần khác 0'))} "
+        f"người và không bao giờ quá 3: {pct(cov_value(cv, 'TreeSHAP-VAEP: tỉ lệ cầu thủ tham gia possession nhận phần = 0'))} cầu thủ "
+        "tham gia nhận đúng 0, và người thực hiện hành động cuối giữ "
+        f"{pct(cov_value(cv, 'TreeSHAP-VAEP: tỉ trọng |phần| thuộc về người thực hiện hành động cuối'))} tổng điểm. Đây là hệ quả của "
+        "cửa sổ ba hành động đã nêu ở mục 4.6, không phải của TreeSHAP. Nó cũng giải thích vì sao tương quan với xG + xA cao: "
+        "xG + xA và TreeSHAP trên VAEP-lite cùng nhìn vào những lần chạm bóng cuối.")
+    D.p(f"Trong các possession có sút của tập đánh giá ({int(pf.n_shot_possessions.iloc[0])} ở test Euro"
+        + (f", {int(pft.n_shot_possessions.iloc[0]):,} ở World Cup" if pft is not None else "") + "), "
+        f"{pct(pf.nonfinisher_share_of_participants.iloc[0])}"
+        + (f" và {pct(pft.nonfinisher_share_of_participants.iloc[0])}" if pft is not None else "")
+        + " số cầu thủ tham gia không sút và không chuyền quyết định. Shapley chia cho nhóm này "
+        f"{pct(ps.share_nonfinisher)}" + (f" / {pct(pst.share_nonfinisher)}" if pst is not None else "")
+        + f" tổng điểm; TreeSHAP trên VAEP-lite chia {pct(pv.share_nonfinisher)}" + (f" / {pct(pvt.share_nonfinisher)}" if pvt is not None else "")
+        + f", và {pct(pv.zero_share_nonfinisher)}" + (f" / {pct(pvt.zero_share_nonfinisher)}" if pvt is not None else "")
+        + " người trong nhóm nhận đúng 0. Ở tiêu chí người triển khai (cầu thủ có xG + xA = 0, Spearman với xGBuildup), Shapley đạt "
+        + (f"{f3(pst.rho_buildup_nf)} trên World Cup, TreeSHAP trên VAEP-lite {f3(pvt.rho_buildup_nf)} ({fpp(pvt.d_buildup_p)})"
+           if pvt is not None else f"{f3(ps.rho_buildup_nf)}, TreeSHAP trên VAEP-lite {f3(pv.rho_buildup_nf)}")
+        + ": với những cầu thủ mà xG + xA không xếp hạng được, điểm TreeSHAP trên VAEP-lite không mang thông tin.")
+    if b is not None:
+        pb, pbt = R.row(pf, "vshap_action"), R.row(pft, "vshap_action")
+        D.p(f"Biến thể B (cộng qua mọi hành động) chia điểm cho mọi người có chạm bóng và có độ ổn định cao hơn Shapley "
+            f"({f2(b.stability)}" + (f" và {f2(bt_.stability)}" if bt_ is not None else "") + " so với "
+            f"{f2(R.row(vc, sel).stability)}" + (f" và {f2(R.row(vct, sel).stability)}" if vct is not None else "")
+            + "). Nó không được chọn trên validation, và có hai giới hạn: điểm của nó là tổng các phần log-odds của nhiều trạng thái "
+            "khác nhau nên không phải phép chia của một dự đoán nào, và trong nhóm người triển khai nó tương quan **âm** với "
+            f"xGBuildup ({f3(pb.rho_buildup_nf)}" + (f" trên Euro, {f3(pbt.rho_buildup_nf)} trên World Cup" if pbt is not None else "")
+            + "), vì hành động ở xa khung thành kéo xác suất xuống dưới mức nền.")
+    D.p("**Trả lời câu hỏi \"sao không dùng TreeSHAP trên VAEP-lite\".** Dùng được, và nó cho một điểm số tương quan với xG + xA "
+        "ngang Shapley trên GNN. Nhưng nó trả lời một câu hỏi hẹp hơn: ai thực hiện những hành động cuối. Mục tiêu của đồ án là "
+        "chia xác suất của cả pha bóng cho **mọi** cầu thủ tham gia, kể cả những người xG + xA bỏ qua, và điều đó cần một mô "
+        "hình nhận cả tập cầu thủ làm đầu vào. Muốn làm việc đó với mô hình cây thì phải đổi đầu vào của nó thành đặc trưng của "
+        "từng cầu thủ trong pha bóng, lúc đó nó không còn là VAEP.")
+
+    # ------------------------------------------------------------ 5.9 hồ sơ nhiều tiêu chí
+    D.h("5.9. Hồ sơ nhiều tiêu chí của các cách ghi công", 2)
+
+    def profile_table(p, caption):
+        rows = []
+        for r in p.itertuples():
+            name = "Giá trị Shapley trên GNN" if r.column == sel else PROFILE_LABEL.get(r.column, r.method)
+            # với cầu thủ có xG + xA = 0, xGChain trùng xGBuildup theo định nghĩa → không phải một phép đo
+            rows.append([name, f3(r.rho_xg_xa), "–" if r.column == "xgchain" else f3(r.rho_buildup_nf), f2(r.stability),
+                         pct(r.share_nonfinisher) if not np.isnan(r.share_nonfinisher) else "–",
+                         pct(r.zero_share) if not np.isnan(r.zero_share) else "–",
+                         pct(r.sum_ratio) if not np.isnan(r.sum_ratio) else "–",
+                         f3(r.deletion_drop) if not np.isnan(r.deletion_drop) else "–"])
+        D.table(caption, ["Cách chấm", "ρ xG + xA", "ρ triển khai", "Ổn định", "Cho người không kết thúc", "Nhận 0", "Tổng / dự đoán", "Xoá top-1"],
+                rows, [2.5, 0.65, 0.65, 0.6, 0.85, 0.6, 0.7, 0.65], size=9, bold_rows=[0])
+
+    if pft is not None:
+        profile_table(pft, f"Hồ sơ các cách ghi công trên World Cup 2022 (mọi trận đều chưa từng thấy; {int(pft.n_team_matches.iloc[0])} đội-trận). "
+                           "Các cột: Spearman với xG + xA; Spearman với xGBuildup trong nhóm cầu thủ có xG + xA = 0; độ ổn định hai nửa; "
+                           "phần điểm cho người không sút, không chuyền quyết định; tỉ lệ cầu thủ tham gia nhận 0; tổng điểm / (ŷ − v(∅)); "
+                           "mức giảm ŷ khi bỏ cầu thủ điểm cao nhất (bỏ-một-người đạt mức tối đa theo định nghĩa). Dấu – là không áp dụng")
+    profile_table(pf, f"Hồ sơ các cách ghi công trên test Euro 2024 ({int(pf.n_team_matches.iloc[0])} đội-trận; cột ổn định dùng mọi trận Euro)")
+    main = pft if pft is not None else pf
+    where = "World Cup" if pft is not None else "test Euro"
+    rows = []
+    for r in main.itertuples():
+        if r.column == sel:
+            continue
+        rows.append([PROFILE_LABEL.get(r.column, r.method), f"{r.d_xg_xa:+.3f}", fp(r.d_xg_xa_p), f"{r.d_buildup:+.3f}", fp(r.d_buildup_p),
+                     f"{r.d_stability:+.3f}", f"[{r.d_stability_ci_low:+.2f}, {r.d_stability_ci_high:+.2f}]"])
+    D.table(f"Hiệu (Shapley trừ cách chấm khác) trên {where}: kiểm định Wilcoxon ghép cặp theo (trận, đội) cho hai cột tương quan, "
+            "CI bootstrap 95% ghép cặp theo cầu thủ cho độ ổn định",
+            ["Cách chấm", "Δρ xG + xA", "p", "Δρ triển khai", "p", "Δ ổn định", "CI 95%"], rows, [2.9, 0.8, 0.6, 0.9, 0.6, 0.8, 1.1], size=9.5)
+    g = lambda c: R.row(main, c)
+    so, lo, gx, pr_, ch = g("solo"), g("leave_one_out"), g("xai_norm"), g("c_norm"), g("xgchain")
+    me = g(sel)
+    D.p(f"Bảng này cho thấy **Shapley không đứng đầu ở tiêu chí đơn lẻ nào đo bằng dữ liệu ngoài mô hình**, và đồ án nêu rõ điều đó. "
+        f"Trên {where}: điểm \"một mình\" tương quan với xG + xA cao hơn Shapley ({f3(so.rho_xg_xa)} so với {f3(me.rho_xg_xa)}, "
+        f"{fpp(so.d_xg_xa_p)}) và ổn định hơn ({f2(so.stability)} so với {f2(me.stability)}); GNNExplainer và PageRank phân biệt người "
+        f"triển khai tốt hơn ({f3(gx.rho_buildup_nf)} và {f3(pr_.rho_buildup_nf)} so với {f3(me.rho_buildup_nf)}; {fpp(gx.d_buildup_p)} và "
+        f"{fpp(pr_.d_buildup_p)}); TreeSHAP trên VAEP-lite ngang hoặc nhỉnh hơn về xG + xA (mục 5.8).")
+    D.p("Điều Shapley có mà không cách nào khác có là **cả hai** thứ sau cùng lúc.")
+    D.bullet(f"**Là một phép chia đúng nghĩa.** Tổng điểm các cầu thủ của một possession bằng đúng ŷ − v(∅). Điểm \"một mình\" cộng lại "
+             f"thành {pct(so.sum_ratio)} dự đoán, tức đếm trùng phần công chung; điểm bỏ-một-người chỉ cộng được {pct(lo.sum_ratio)}, "
+             "tức bỏ sót phần công mà nhiều người cùng thay nhau gánh được. Trọng số GNNExplainer chuẩn hoá cho tổng bằng 1 và "
+             "không mang đơn vị; PageRank, xT, xGChain không chia dự đoán nào.")
+    D.bullet(f"**Không trượt ở tiêu chí nào.** Mỗi cách chấm còn lại đều có ít nhất một cột yếu rõ: bỏ-một-người có ρ xG + xA "
+             f"{f3(lo.rho_xg_xa)} và độ ổn định {f2(lo.stability)}; GNNExplainer có độ ổn định {f2(gx.stability)} "
+             f"(thấp hơn Shapley, CI của hiệu [{gx.d_stability_ci_low:+.2f}, {gx.d_stability_ci_high:+.2f}]) và khi bỏ cầu thủ đứng đầu "
+             f"theo nó thì ŷ chỉ giảm {f3(gx.deletion_drop)}, ngang chọn ngẫu nhiên ({f3(main.deletion_random.iloc[0])}); TreeSHAP "
+             f"trên VAEP-lite để {pct(g(vsel).zero_share)} cầu thủ tham gia nhận 0; xGChain có độ ổn định {f2(ch.stability)}; "
+             f"PageRank có ρ xG + xA {f3(pr_.rho_xg_xa)}.")
+    D.p(f"Kết quả của hai đầu mút cũng cho biết **vì sao phải xét mọi nhóm con**. Phép che bỏ-một-người là cách giải thích trực "
+        f"tiếp nhất, nhưng điểm cầu thủ suy ra từ nó kém hẳn (ρ {f3(lo.rho_xg_xa)}, ổn định {f2(lo.stability)}): khi cả đội có mặt, "
+        "bỏ một người kết thúc ít làm đổi dự đoán vì người còn lại vẫn cho thấy bóng đã vào vùng nguy hiểm (mục 5.10 đo trực "
+        "tiếp hiện tượng này). Điểm \"một mình\" thì đo từng người khi không có ai khác, nên không thể hiện được việc hai cầu thủ "
+        "trùng vai. Giá trị Shapley lấy trung bình qua mọi kích thước nhóm và là cách duy nhất trong ba cách giữ được tổng.")
+
+    # ------------------------------------------------------------ 5.10 tương tác
+    isum, isum_t = R.interaction_summary, R.interaction_summary_t
+    if isum is not None:
+        D.h("5.10. Tương tác giữa hai cầu thủ", 2)
+        rows = []
+        for lab, key in (("Cặp có đường chuyền trực tiếp", "cặp có đường chuyền trực tiếp"),
+                         ("Cặp không có đường chuyền trực tiếp", "cặp không có đường chuyền trực tiếp"),
+                         ("Cặp (kiến tạo, sút) trong possession có sút", "cặp (kiến tạo, sút): tương tác trung bình"),
+                         ("Các cặp khác trong cùng possession", "các cặp khác trong cùng possession")):
+            r, rt = inter_row(isum, key), inter_row(isum_t, key)
+            rows.append([lab, f"{int(r.n_pairs):,}", f"{r.mean_interaction:+.4f}", pct(r.share_positive),
+                         f"{int(rt.n_pairs):,}" if rt is not None else "–", f"{rt.mean_interaction:+.4f}" if rt is not None else "–",
+                         pct(rt.share_positive) if rt is not None else "–"])
+        D.table("Chỉ số tương tác Shapley I_ij theo nhóm cặp cầu thủ (test Euro 2024 và toàn bộ World Cup 2022)",
+                ["Nhóm cặp", "n (Euro)", "I trung bình", "% dương", "n (WC)", "I trung bình", "% dương"], rows,
+                [2.6, 0.8, 0.9, 0.7, 0.8, 0.9, 0.7], size=9.5)
+        al, phi_ = inter_row(isum, "mọi cặp"), inter_row(isum, "|φ| trung bình")
+        kp, kpt = inter_row(isum, "cặp (kiến tạo, sút): phân vị"), inter_row(isum_t, "cặp (kiến tạo, sút): phân vị")
+        km, kmt = inter_row(isum, "cặp (kiến tạo, sút): tương tác trung bình"), inter_row(isum_t, "cặp (kiến tạo, sút): tương tác trung bình")
+        D.p(f"**Trò chơi không cộng tính.** |I_ij| trung bình của một cặp là {al.mean_abs_interaction:.3f}, bằng khoảng "
+            f"{al.mean_abs_interaction / phi_.mean_abs_interaction:.0%} của |φ| trung bình của một cầu thủ ({phi_.mean_abs_interaction:.3f}). "
+            "Nếu mô hình cộng tính thì mọi I_ij bằng 0 và bỏ-một-người, một mình, Shapley cho cùng một kết quả; ba cách cho kết quả "
+            "khác nhau ở mục 5.9 chính vì phần tương tác này.")
+        D.p(f"**Hai người kết thúc thay thế nhau.** Trong possession có sút, cặp (người kiến tạo, người sút) có tương tác trung bình "
+            f"{km.mean_interaction:+.3f}" + (f" trên Euro và {kmt.mean_interaction:+.3f} trên World Cup" if kmt is not None else "")
+            + f", âm ở {pct(1 - km.share_positive)}" + (f" và {pct(1 - kmt.share_positive)}" if kmt is not None else "")
+            + " số possession. Xếp các cặp trong cùng possession theo I_ij từ lớn đến nhỏ, cặp này nằm ở phân vị "
+            f"{kp.mean_interaction:.2f} (CI 95% [{kp.mean_abs_interaction:.2f}, {kp.share_positive:.2f}])"
+            + (f" và {kpt.mean_interaction:.2f} ([{kpt.mean_abs_interaction:.2f}, {kpt.share_positive:.2f}])" if kpt is not None else "")
+            + ", thấp hơn rõ mức 0.5 của xếp hạng ngẫu nhiên. Mô hình không thấy cú sút lẫn nhãn kiến tạo, nên đây là kiểm chứng bằng "
+            "thông tin ngoài đầu vào. Cách đọc: chỉ cần một trong hai người có mặt ở vị trí đó là mô hình đã biết bóng vào vùng "
+            "nguy hiểm, nên người thứ hai thêm ít. Một phần hiệu ứng đến từ việc xác suất bị chặn trên bởi 1.")
+        bp, tp = R.interaction_bottom_pairs, R.interaction_top_pairs
+        if bp is not None and tp is not None:
+            rows = [[r.team, f"{r.name_a} – {r.name_b}", f"{r.interaction_sum:+.2f}", f"{r.interaction_mean:+.3f}", f"{int(r.n_possessions)}"]
+                    for r in bp.head(8).itertuples()]
+            rows += [[r.team, f"{r.name_a} – {r.name_b}", f"{r.interaction_sum:+.2f}", f"{r.interaction_mean:+.3f}", f"{int(r.n_possessions)}"]
+                     for r in tp.head(5).itertuples()]
+            D.table("Euro 2024: 8 cặp có tổng tương tác âm nhất và 5 cặp có tổng tương tác dương nhất (cặp có ≥ 10 possession chung)",
+                    ["Đội", "Cặp cầu thủ", "Σ I_ij", "I trung bình", "Số possession chung"], rows, [1.2, 3.2, 0.8, 0.9, 1.2],
+                    aligns=["left", "left", "center", "center", "center"])
+            D.p("Các cặp âm nhất là những cặp cầu thủ tấn công chủ lực của cùng một đội: mỗi người tự mình đã đủ đưa pha bóng lên xác "
+                "suất cao, nên với mô hình họ là hai nguồn đe doạ thay thế được cho nhau. Các cặp dương nhất là trung vệ với thủ "
+                "môn hoặc với trung vệ khác: giá trị mỗi lần rất nhỏ nhưng cùng dấu, cộng qua rất nhiều possession. Vì vậy bảng này "
+                "**không** nên đọc là bảng xếp hạng các cặp phối hợp hay nhất; nó mô tả cấu trúc của trò chơi mà mô hình học được: "
+                "bổ trợ nhẹ ở khâu triển khai, dư thừa ở khâu kết thúc. Đại lượng này chỉ định nghĩa được khi người chơi là cầu thủ; "
+                "trọng số cạnh của GNNExplainer và giá trị SHAP theo đặc trưng không cho ra nó.")
+
+    # ------------------------------------------------------------ 5.11 seed
+    sr, srt, sa, sat = R.seed_robustness, R.seed_robustness_t, R.seed_agreement, R.seed_agreement_t
+    if sr is not None and sa is not None:
+        D.h("5.11. Độ vững theo lần huấn luyện", 2)
+        rows = []
+        for i, r in enumerate(sr.itertuples()):
+            rt = srt.iloc[i] if srt is not None else None
+            name = "Trung bình ba seed" if r.score == "shap_seed_mean" else "GAT seed " + r.score.replace("shap_seed", "")
+            rows.append([name, f3(r.auc_pr) if not np.isnan(r.auc_pr) else "–", f3(r.rho_xg_xa), f2(r.stability),
+                         f3(rt.auc_pr) if rt is not None and not np.isnan(rt.auc_pr) else "–",
+                         f3(rt.rho_xg_xa) if rt is not None else "–", f2(rt.stability) if rt is not None else "–"])
+        D.table("Shapley tính trên ba mô hình GAT khác seed (không huấn luyện lại; seed 42 là mô hình dùng ở các mục trước)",
+                ["Mô hình", "AUC-PR (test Euro)", "ρ xG + xA", "Ổn định", "AUC-PR (WC)", "ρ xG + xA", "Ổn định"], rows,
+                [1.6, 1.1, 0.8, 0.7, 0.9, 0.8, 0.7])
+        rows = [[f"{int(r.seed_a)} – {int(r.seed_b)}", f2(r.possession_spearman_mean), pct(r.possession_top1_agreement),
+                 f2(r.team_match_spearman_mean), f2(r.season_p90_spearman),
+                 f2(sat.iloc[i].possession_spearman_mean) if sat is not None else "–",
+                 f2(sat.iloc[i].team_match_spearman_mean) if sat is not None else "–",
+                 f2(sat.iloc[i].season_p90_spearman) if sat is not None else "–"] for i, r in enumerate(sa.itertuples())]
+        D.table("Đồng thuận giữa các cặp seed: Spearman của φ trong từng possession, tỉ lệ chọn cùng cầu thủ quan trọng nhất, Spearman "
+                "điểm cầu thủ theo (trận, đội) và Spearman điểm / 90 phút cả giải",
+                ["Cặp seed", "Trong possession", "Cùng top-1", "Theo (trận, đội)", "Cả giải", "Trong possession (WC)", "Theo (trận, đội) (WC)", "Cả giải (WC)"],
+                rows, [0.8, 0.9, 0.8, 0.9, 0.7, 1.0, 1.1, 0.8], size=9.5)
+        D.p(f"Điểm cầu thủ gần như không đổi giữa ba lần huấn luyện: tương quan xếp hạng cả giải từ {f2(sa.season_p90_spearman.min())} đến "
+            f"{f2(sa.season_p90_spearman.max())}" + (f" (World Cup {f2(sat.season_p90_spearman.min())} đến {f2(sat.season_p90_spearman.max())})" if sat is not None else "")
+            + f", theo (trận, đội) từ {f2(sa.team_match_spearman_mean.min())} đến {f2(sa.team_match_spearman_mean.max())}. Trong từng "
+            f"possession mức đồng thuận thấp hơn ({f2(sa.possession_spearman_mean.min())} đến {f2(sa.possession_spearman_mean.max())}; hai seed "
+            f"chọn cùng cầu thủ quan trọng nhất ở {pct(sa.possession_top1_agreement.min())} đến {pct(sa.possession_top1_agreement.max())} "
+            "possession): lời giải thích cho một pha bóng cụ thể phụ thuộc vào mô hình nhiều hơn điểm tổng hợp của cầu thủ, nên các "
+            "hình chia công như ở mục 5.5 nên được đọc như minh hoạ. Tương quan với xG + xA và độ ổn định của cả ba seed nằm trong "
+            f"cùng một khoảng (ρ {f3(sr.rho_xg_xa[:3].min())} đến {f3(sr.rho_xg_xa[:3].max())} trên test Euro); seed 42 dùng ở các mục "
+            "trước không phải seed có kết quả cao nhất. GNNExplainer chưa được chạy lại trên hai seed kia vì tốn nhiều giờ CPU, nên "
+            "phép so sánh ở mục này chỉ là của Shapley với chính nó.")
 
 
 # =============================================================================
@@ -624,7 +949,9 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
         f"Trên tập test, điểm Shapley đạt Spearman {f3(S['sel'].rho_mean)} với xG + xA, so với {f3(S['gx'].rho_mean)} của điểm "
         f"GNNExplainer ({S['vs_gx']}), {f3(S['chain'].rho_mean)} của xGChain, {f3(S['vaep'].rho_mean)} của đóng góp VAEP-lite và "
         f"{f3(S['pr'].rho_mean)} của PageRank. Điểm Shapley ổn định giữa các trận hơn (Spearman giữa hai nửa số trận "
-        f"{f2(S['stab_sel'].rho_split_half)} so với {f2(S['stab_gx'].rho_split_half)} của GNNExplainer), và khi bỏ cầu thủ có giá trị "
+        f"{f2(S['stab_sel'].rho_split_half)} so với {f2(S['stab_gx'].rho_split_half)} của GNNExplainer"
+        + (f"; trên World Cup {f2(S['stab_sel_t'].rho_split_half)} so với {f2(S['stab_gx_t'].rho_split_half)}" if S["stab_sel_t"] is not None else "")
+        + "), và khi bỏ cầu thủ có giá trị "
         f"Shapley cao nhất thì xác suất dự đoán giảm {f3(S['del_sel'])}, so với {f3(S['del_gx'])} khi chọn theo GNNExplainer và "
         f"{f3(S['del_rnd'])} khi chọn ngẫu nhiên. "
         + (f"Trên FIFA World Cup 2022, dùng nguyên mô hình của Euro, điểm Shapley đạt {f3(S['sel_t'].rho_mean)} "
@@ -644,7 +971,7 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
         f"possession có nhiều nhất 11 cầu thủ nên đồ án duyệt hết mọi nhóm con ({R.sh_info['summary'][0]['n_subsets']:,.0f} "
         f"nhóm trên {R.sh_info['summary'][0]['n_graphs']:,} đồ thị) thay vì lấy mẫu. Phần đóng góp của các cầu thủ cộng lại "
         f"đúng bằng chênh lệch giữa dự đoán và đường cơ sở (sai lệch lớn nhất {max(m['max_efficiency_gap'] for m in R.sh_info['summary']):.0e}). "
-        + sh_summary +
+        + sh_summary + controls_summary(R, S) +
         f"Đồ án cũng phát hiện và khắc phục một dạng rò rỉ nhãn tinh vi trong cách cắt possession và một lỗi hàm mục tiêu khi "
         f"chạy GNNExplainer theo lô, cả hai đều có ý nghĩa cho các nghiên cứu cùng hướng.")
 
@@ -673,9 +1000,12 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
              "hợp tác giữa các cầu thủ tham gia; vì mỗi possession có nhiều nhất 11 cầu thủ nên duyệt hết mọi nhóm con thay vì "
              "lấy mẫu, cho phần đóng góp cộng lại đúng bằng dự đoán của mô hình. Hai hàm giá trị và hai đường cơ sở được so "
              "sánh, biến thể kết luận chọn trên validation.")
-    D.bullet("**So sánh có kiểm định** giữa điểm Shapley và tám cách ghi công khác (GNNExplainer, đối chứng mask đều, PageRank, "
-             "xT, VAEP-lite, xGChain, xGBuildup, cách kết hợp tuyến tính) trên ba tiêu chí: tương quan với xG + xA, độ ổn định "
-             "giữa các trận và phép thử xoá cầu thủ; lặp lại trên World Cup 2022 không tinh chỉnh.")
+    D.bullet("**So sánh có kiểm định** giữa điểm Shapley và các cách ghi công khác (GNNExplainer, đối chứng mask đều, PageRank, "
+             "xT, VAEP-lite, xGChain, xGBuildup) trên một bộ tiêu chí: tương quan với xG + xA, khả năng phân biệt người triển "
+             "khai bóng, độ ổn định giữa các trận, tính cộng đủ và phép thử xoá cầu thủ; lặp lại trên World Cup 2022 không tinh chỉnh.")
+    D.bullet("**Ba đối chứng cho chính lựa chọn phương pháp**: TreeSHAP trên VAEP-lite quy về cầu thủ (có cần GNN không), hai "
+             "cách chấm bỏ-một-người và một mình (có cần xét mọi nhóm con không), và Shapley trên ba mô hình khác seed (kết quả "
+             "có phụ thuộc lần huấn luyện không); kèm chỉ số tương tác Shapley giữa hai cầu thủ.")
     D.bullet(f"Pipeline hoàn chỉnh, tái lập được (seed cố định, chia theo trận) từ dữ liệu thô StatsBomb đến đồ thị "
              f"possession, mô hình GNN, giải thích và điểm cầu thủ; mã nguồn tổ chức thành package Python kèm {N_TESTS} kiểm thử tự động (pytest).")
     D.bullet("Phát hiện và khắc phục rò rỉ nhãn qua **cách possession kết thúc**: nếu chỉ cắt trước cú sút, riêng đặc trưng "
@@ -743,7 +1073,10 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
         sub = poss[poss.split == s]
         rows.append([f"Tập {s}", f"{sp[s]} trận – {len(sub):,} possession – tỉ lệ dương {pct(sub.y.mean())}"])
     D.table("Thống kê dữ liệu Euro 2024 sau tiền xử lý", ["Chỉ tiêu", "Giá trị"], rows, [2.6, 3.6], aligns=["left", "left"])
-    D.p("Nhãn \"bàn thắng\" quá hiếm để huấn luyện ổn định nên nhãn chính là \"cú sút\" (đã xin ý kiến giảng viên ở báo cáo 04/10).")
+    D.p("Nhãn \"bàn thắng\" quá hiếm để huấn luyện ổn định nên nhãn chính là \"cú sút\" (đã xin ý kiến giảng viên ở báo cáo 04/10). "
+        "Loạt sút luân lưu (period 5 của StatsBomb) bị bỏ ngay ở bước tiền xử lý: mỗi quả luân lưu là một cú sút có xG khoảng "
+        "0.78 nhưng không thuộc pha bóng nào, nếu giữ lại sẽ cộng vào xG + xA và xGChain của người sút và vào dữ liệu khớp của "
+        "xT, VAEP-lite. Việc này không làm đổi đồ thị possession nào.")
 
     D.h("3.2. Điểm cắt đặc trưng và phát hiện rò rỉ nhãn", 2)
     lk = read_csv(o / "leak_check.csv")
@@ -764,7 +1097,9 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
         f"kiểm tra cho AUC(hành động cuối thất bại) = {a_new} ở cả hai lớp; vị trí của hành động cuối vẫn mang thông tin "
         f"(AUC {a_x}) nhưng đây là thông tin hợp lệ – bóng đã được đưa vào vùng nguy hiểm. Mọi kết quả trong báo cáo này "
         f"đều dùng cách cắt đối xứng; {n_empty} possession trở nên rỗng và được coi là không có đặc trưng.")
-    rows = [["xT (xt_max)", "0.802 / 0.327", "0.875 / 0.493"], ["VAEP-lite (vaep_sum)", "0.983 / 0.937", "0.928 / 0.769"],
+    xm = R.xt_metrics.set_index("split").loc["test"]; vm = R.vaep_metrics.set_index("split").loc["test"]
+    rows = [["xT (xt_max)", "0.802 / 0.327", f"{f3(xm.auc_roc_xt_max)} / {f3(xm.auc_pr_xt_max)}"],
+            ["VAEP-lite (vaep_sum)", "0.983 / 0.937", f"{f3(vm.auc_roc)} / {f3(vm.auc_pr)}"],
             ["\"Hành động cuối thất bại?\" (kiểm tra rò rỉ)", "0.906 / –", "0.500 / –"]]
     D.table("Ảnh hưởng của cách cắt possession tới baseline (test, toàn bộ possession; AUC-ROC / AUC-PR; cột \"cũ\" ghi nhận trước khi sửa, lưu trong docs/DESIGN.md §1b)",
             ["Mô hình", "Cắt trước cú sút (cũ)", "Cắt đối xứng (dùng trong báo cáo)"], rows, [2.8, 1.7, 1.9])
@@ -796,6 +1131,8 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
              "tính φ chính xác; cộng φ theo trận thành điểm cầu thủ (mục 4.5).")
     D.bullet("**Bước 7 – So sánh các cách ghi công**: tương quan với xG + xA, độ ổn định giữa các trận, phép thử xoá cầu thủ, "
              "đối chiếu với xGChain / xGBuildup và với Đội hình tiêu biểu của UEFA.")
+    D.bullet("**Bước 8 – Đối chứng và độ vững**: TreeSHAP trên VAEP-lite, bỏ-một-người và một mình, tương tác giữa hai cầu thủ, "
+             "Shapley trên các seed khác, hồ sơ nhiều tiêu chí (mục 4.6).")
     D.h("4.2. Mô hình GNN", 2)
     D.p("Hai kiến trúc dùng chung khung GraphClassifier: L = 3 tầng tích chập đồ thị (ẩn 64), mỗi tầng kèm BatchNorm, "
         "ReLU, Dropout 0.2; readout = global mean pool ‖ global max pool ‖ đặc trưng đồ thị u → MLP → 1 logit. "
@@ -845,6 +1182,7 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
         "Spearman giữa điểm kết hợp và phương pháp đối chứng trên cùng đội-trận, khoảng tin cậy bootstrap 95% (2 000 lần) và "
         "kiểm định Wilcoxon có dấu.")
     section_shapley_method(D, R)
+    section_controls_method(D, R)
 
     # ------------------------------------------------------------------ 5. Kết quả
     D.h("5. Kết quả thực nghiệm", 1)
@@ -895,8 +1233,10 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
         "đặc trưng cạnh. So với baseline, GAT tương đương xT về AUC-ROC và tốt hơn về AUC-PR, nhưng **thấp hơn VAEP-lite** "
         f"({f3(va_pr)}). Nhóm báo cáo trung thực kết quả này: VAEP-lite làm việc trên chuỗi hành động có thứ tự thời gian "
         "và ngữ cảnh hai hành động trước, trong khi đồ thị possession gộp các đường chuyền lặp lại và chỉ giữ thứ tự qua "
-        "một đặc trưng, nên mất thông tin tuần tự. Ưu điểm của GNN không nằm ở độ chính xác thô mà ở chỗ dự đoán được "
-        "phân rã về **từng đường chuyền và từng cầu thủ** – điều VAEP không cung cấp và là đầu vào cho các cách chia công ở mục 5.4 và 5.5.")
+        "một đặc trưng, nên mất thông tin tuần tự. GNN không được chọn vì độ chính xác. Nó được chọn vì đầu vào của nó là "
+        "**toàn bộ tập cầu thủ của pha bóng**, nên dự đoán chia được cho mọi người tham gia. VAEP-lite cũng giải thích được "
+        "(bằng TreeSHAP), nhưng mỗi trạng thái của nó chỉ chứa ba hành động gần nhất; mục 5.8 chạy đối chứng này và cho thấy "
+        "TreeSHAP trên VAEP-lite chia công cho nhiều nhất ba cầu thủ của mỗi pha bóng.")
     D.figure(o / "gnn_training_curves.png", "AUC-PR trên validation theo epoch (trung bình ± std qua 3 seed).", 5.0)
 
     # 5.3 explanation
@@ -1019,29 +1359,12 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
                 "chọn α định lượng của đồ án cho phép xác định điều đó một cách tường minh thay vì giả định trước.")
         else:
             D.p("Với mọi nhãn định lượng đã thử, α* đều bằng 0: centrality cấu trúc không bổ sung thông tin cho bất kỳ nhãn đóng góp nào.")
-    hp_ = R.hc_pos
-    if hp_ is not None:
-        rows = [[{"GK": "Thủ môn", "DEF": "Hậu vệ", "MID": "Tiền vệ", "FWD": "Tiền đạo"}[g], f"{int(hp_.loc[g].n)}", f3(hp_.loc[g].c_norm), f3(hp_.loc[g].xai_norm), f3(hp_.loc[g].hc), f3(hp_.loc[g].xg_xa)]
-                for g in ("GK", "DEF", "MID", "FWD")]
-        D.table("Trung bình theo nhóm vị trí (toàn bộ Euro 2024, cầu thủ ≥ 30 phút)", ["Nhóm", "n", "PageRank norm", "XAI norm", "Kết hợp (α*)", "xG + xA"], rows, [1.1, 0.6, 1.2, 1.0, 1.0, 0.9])
-        D.p(f"Thành phần XAI nâng điểm tiền đạo (XAI_norm {f3(hp_.loc['FWD'].xai_norm)} so với PageRank {f3(hp_.loc['FWD'].c_norm)}) "
-            f"và hạ điểm hậu vệ. Vì α* = 0 nên cột kết hợp trùng cột XAI: điểm cuối cùng loại bỏ hoàn toàn thiên lệch cấu trúc của "
-            "PageRank chứ không pha trộn với nó.")
     if R.hc_abl is not None:
-        rows = [[r.centrality, r.explainer_model.upper(), f2(r.alpha_star), f3(r.rho_val_hc), f3(r.rho_test_hc), f3(r.rho_test_centrality), f3(r.rho_test_xai), fp(r.hc_vs_centrality_p)] for r in R.hc_abl.itertuples()]
-        D.table("Ablation của phép kết hợp: centrality khác và mô hình giải thích khác (test)",
-                ["Centrality", "Explainer", "α*", "ρ val α*", "ρ test α*", "ρ test centrality", "ρ test XAI", "p (kết hợp vs centrality)"], rows, [1.1, 0.8, 0.5, 0.8, 0.8, 1.0, 0.8, 1.0])
-    if R.hc_season is not None:
-        rows = [[str(i + 1), r.player, f"{int(r.matches)}", f3(r.hc_mean), f3(r.c_norm_mean), f3(r.xai_norm_mean), f2(r.xg_xa_total)] for i, r in enumerate(R.hc_season.head(10).itertuples())]
-        D.table("Top 10 cầu thủ Euro 2024 theo điểm kết hợp trung bình (≥ 3 trận; α* = 0 nên trùng điểm GNNExplainer)", ["#", "Cầu thủ", "Trận", "Kết hợp", "PageRank", "XAI", "xG + xA"], rows, [0.4, 2.2, 0.6, 0.8, 0.9, 0.8, 0.9])
-    if R.hc_pm is not None:
-        fin = R.hc_pm[(R.hc_pm.match_id == 3943043) & (R.hc_pm.team == "Spain")].sort_values("hc", ascending=False).head(5)
-        if len(fin):
-            rows = [[r.player, r.position_group, f"{int(r.minutes)}", f2(r.c_norm), f2(r.xai_norm), f2(r.hc), f2(r.xg_xa)] for r in fin.itertuples()]
-            D.table("Kiểm tra định tính: top 5 điểm kết hợp của Tây Ban Nha trong trận chung kết Euro 2024", ["Cầu thủ", "Vị trí", "Phút", "PageRank", "XAI", "Kết hợp", "xG + xA"], rows, [2.3, 0.7, 0.6, 0.9, 0.7, 0.7, 0.8])
-            D.p("Bước đối chiếu định tính này chỉ để kiểm tra hợp lý (không dùng để chỉnh α): so với PageRank thuần (xếp "
-                "Le Normand – Laporte – Fabián Ruiz – Carvajal ở bốn vị trí đầu của cùng trận), điểm kết hợp đưa các cầu thủ tham gia trực tiếp vào "
-                "những pha bóng dẫn đến cú sút lên nhóm đầu, nhất quán với nhận định chuyên môn về trận đấu.")
+        ab = R.hc_abl
+        D.p("Kết quả không phụ thuộc vào lựa chọn centrality hay mô hình giải thích: α* = "
+            + ", ".join(f"{f2(r.alpha_star)} ({r.centrality} + {r.explainer_model.upper()})" for r in ab.itertuples())
+            + ". Vì α* = 0, đồ án không phát triển tiếp phép kết hợp này: nó trùng với điểm GNNExplainer thuần, và từ đây điểm "
+            "GNNExplainer chỉ đóng vai một phương pháp so sánh của giá trị Shapley.")
 
     section_shapley_results(D, R, S)
 
@@ -1065,16 +1388,22 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
             f"và điểm kết hợp với α* chuyển giao đạt ρ = {f3(g_hc.rho_mean)} so với {f3(g_pr.rho_mean)} của PageRank thuần – xu hướng giống Euro, "
             "cho thấy kết quả không phụ thuộc vào một giải đấu cụ thể.")
         section_shapley_generalisation(D, R, S)
+    section_controls_results(D, R, S)
 
     # ------------------------------------------------------------------ 6. Thảo luận
     D.h("6. Thảo luận và hạn chế", 1)
-    D.bullet(f"**Shapley hơn GNNExplainer ở đâu và không hơn ở đâu**: về tương quan với xG + xA, hai cách ngang nhau trên cả "
+    D.bullet(f"**Shapley hơn ở đâu và không hơn ở đâu**: về tương quan với xG + xA, Shapley ngang GNNExplainer trên cả "
              f"Euro ({f3(S['sel'].rho_mean)} so với {f3(S['gx'].rho_mean)}) lẫn World Cup"
              + (f" ({f3(S['sel_t'].rho_mean)} so với {f3(S['gx_t'].rho_mean)})" if S["sel_t"] is not None else "")
-             + ", khác biệt chưa có ý nghĩa thống kê. Lợi thế của Shapley nằm ở ba điểm khác: phần đóng góp có đơn vị và cộng "
-             "lại đúng bằng dự đoán; điểm ổn định giữa các trận hơn; và thứ tự cầu thủ theo Shapley phản ánh đúng ảnh hưởng lên "
-             "dự đoán trong phép thử xoá cầu thủ, còn thứ tự theo GNNExplainer thì gần như ngẫu nhiên. Ngoài ra Shapley không "
-             "có siêu tham số tối ưu hoá (learning rate, số epoch, hệ số phạt) và cho cùng một kết quả mỗi lần chạy.")
+             + ", ngang TreeSHAP trên VAEP-lite, và thấp hơn điểm \"một mình\" tính từ cùng GNN (mục 5.8, 5.9). Tương quan với "
+             "xG + xA vì vậy **không** phải lý do chọn Shapley. Lý do là: phần đóng góp có đơn vị và cộng lại đúng bằng dự đoán, "
+             "điều mà bỏ-một-người, một mình và GNNExplainer đều không có; mọi cầu thủ tham gia đều được chấm, khác TreeSHAP trên "
+             "VAEP-lite; điểm ổn định giữa các trận hơn GNNExplainer; và thứ tự cầu thủ theo Shapley phản ánh đúng ảnh hưởng lên "
+             "dự đoán trong phép thử xoá cầu thủ. Shapley cũng không có siêu tham số tối ưu hoá và cho cùng một kết quả mỗi lần chạy.")
+    D.bullet("**xG + xA là thước đo thiên về người kết thúc**: khoảng một phần ba số cầu thủ-trận có xG + xA = 0 và không được "
+             "nó xếp hạng. Một cách chấm chỉ nhìn ba hành động cuối đạt tương quan cao với nó (mục 5.8). Vì vậy đồ án dùng xG + xA "
+             "như một phép kiểm tra tối thiểu, và đo thêm ở nhóm người triển khai bóng; ở nhóm này GNNExplainer và PageRank phân "
+             "biệt tốt hơn Shapley, còn Shapley tốt hơn TreeSHAP trên VAEP-lite.")
     D.bullet("**Shapley giải thích mô hình, không giải thích bóng đá**: φ là phần của cầu thủ trong **dự đoán của GNN**. Nếu mô "
              "hình sai hoặc thiên lệch thì φ kế thừa điều đó. Các phép so với xG + xA, xGChain và Đội hình tiêu biểu là để kiểm "
              "tra điểm số có nghĩa ngoài mô hình hay không, và kết quả là có, ở mức tương quan trung bình.")
@@ -1084,7 +1413,7 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
              "huấn luyện mô hình có che ngẫu nhiên cầu thủ để hàm giá trị nằm trong phân phối.")
     D.bullet("**Chi phí tính toán**: duyệt hết 2^n nhóm con chỉ khả thi vì n ≤ 11. Với đồ thị cả trận hoặc dữ liệu tracking "
              "(22 cầu thủ, khoảng 4 triệu nhóm con mỗi khung hình) phải quay lại lấy mẫu.")
-    D.bullet("**Ý nghĩa của α* = 0 trong thí nghiệm ban đầu**: giả thuyết ban đầu là kết hợp tuyến tính hai thành phần sẽ tốt hơn từng thành "
+    D.bullet("**Ý nghĩa của kết quả α bằng 0 trong thí nghiệm ban đầu**: giả thuyết ban đầu là kết hợp tuyến tính hai thành phần sẽ tốt hơn từng thành "
              "phần; dữ liệu bác bỏ giả thuyết này với nhãn xG + xA. Nhóm xem đây là kết quả khoa học có giá trị (được kiểm định "
              "thống kê, lặp lại trên giải thứ hai) chứ không điều chỉnh quy trình để \"ép\" α > 0. Nó cho thấy tường minh rằng "
              "centrality cấu trúc không mang thông tin về đóng góp tấn công, và là lý do đồ án chuyển sang chia công theo Shapley.")
@@ -1093,7 +1422,8 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
              "AUC sẽ bị thổi phồng bởi cách possession kết thúc.")
     D.bullet("**GNN chưa vượt VAEP-lite về dự đoán**: biểu diễn đồ thị tĩnh làm mất thứ tự thời gian của chuỗi chuyền. Hướng cải "
              "tiến: đồ thị động/temporal (chuỗi snapshot nối bằng cạnh thời gian như đã đề xuất ở báo cáo 12/09), hoặc thêm "
-             "đặc trưng trạng thái cuối. Dù vậy, GNN cho lời giải thích ở mức đường chuyền – thứ mô hình cây không cung cấp.")
+             "đặc trưng trạng thái cuối. Mô hình cây vẫn giải thích được bằng TreeSHAP; khác biệt là ở phạm vi: VAEP-lite nhìn "
+             "ba hành động gần nhất, GNN nhìn mọi cầu thủ của pha bóng (mục 5.8).")
     if explainer_adds:
         D.bullet("**Biên độ fidelity nhỏ nhưng trọng số cạnh có giá trị**: đồ thị possession rất nhỏ (5–6 cạnh) nên fidelity tuyệt đối "
                  "thấp và chênh lệch với ngẫu nhiên không lớn, song đối chứng mask đều cho thấy w_e cải thiện rõ xếp hạng cầu thủ "
@@ -1137,8 +1467,11 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
         + f", ngang với điểm GNNExplainer về tương quan nhưng ổn định giữa các trận hơn ({f2(S['stab_sel'].rho_split_half)} so với "
         f"{f2(S['stab_gx'].rho_split_half)}), xếp đúng thứ tự ảnh hưởng của cầu thủ lên dự đoán (bỏ cầu thủ đứng đầu làm ŷ giảm "
         f"{f3(S['del_sel'])} so với {f3(S['del_gx'])}) và cho phần đóng góp có đơn vị, cộng lại đúng bằng dự đoán; "
-        "(5) phát hiện và khắc phục rò rỉ nhãn qua cách cắt possession và lỗi hàm mục tiêu khi giải thích theo lô. Mã nguồn, "
-        "cấu hình và kiểm thử được tổ chức để tái lập toàn bộ kết quả bằng một chuỗi lệnh (scripts 01 → 13).")
+        "(5) các đối chứng cho thấy lợi thế của Shapley trên GNN không nằm ở tương quan với xG + xA (TreeSHAP trên VAEP-lite và "
+        "điểm \"một mình\" đạt ngang hoặc hơn) mà ở chỗ nó là phép chia duy nhất vừa cộng đủ thành dự đoán vừa chấm mọi cầu thủ "
+        "tham gia, và giữ nguyên khi đổi seed huấn luyện; "
+        "(6) phát hiện và khắc phục rò rỉ nhãn qua cách cắt possession và lỗi hàm mục tiêu khi giải thích theo lô. Mã nguồn, "
+        "cấu hình và kiểm thử được tổ chức để tái lập toàn bộ kết quả bằng một chuỗi lệnh (scripts 01 → 17).")
 
     # ------------------------------------------------------------------ Tài liệu tham khảo
     D.h("Tài liệu tham khảo", 1)
@@ -1165,6 +1498,8 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
         "Yuan, H., Yu, H., Wang, J., Li, K., & Ji, S. (2021). On Explainability of Graph Neural Networks via Subgraph Explorations. ICML 2021.",
         "Lawrence, T. (2018). Introducing xGChain and xGBuildup. StatsBomb. hudl.com/blog/introducing-xgchain-and-xgbuildup.",
         "UEFA (2024). UEFA EURO 2024 Team of the Tournament. uefa.com (truy cập 21/11/2026).",
+        "Lundberg, S. M., Erion, G., Chen, H., et al. (2020). From local explanations to global understanding with explainable AI for trees. Nature Machine Intelligence, 2, 56–67.",
+        "Grabisch, M., & Roubens, M. (1999). An axiomatic approach to the concept of interaction among players in cooperative games. International Journal of Game Theory, 28, 547–565.",
     ]
     for i, r in enumerate(refs, start=1):
         D.p(f"[{i}] {r}", align="left", after=3, size=10.5)
@@ -1179,6 +1514,10 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
                 "python -X utf8 scripts/11_shapley.py", "python -X utf8 scripts/12_compare_credit.py", "python -X utf8 scripts/13_sanity_check.py",
                 "python -X utf8 scripts/11_shapley.py config_wc2022.yaml --source-config config.yaml",
                 "python -X utf8 scripts/12_compare_credit.py config_wc2022.yaml --source-config config.yaml",
+                "python -X utf8 scripts/14_vaep_treeshap.py   (và: config_wc2022.yaml --source-config config.yaml)",
+                "python -X utf8 scripts/15_shapley_interaction.py   (và: config_wc2022.yaml --source-config config.yaml)",
+                "python -X utf8 scripts/16_seed_robustness.py   (và: config_wc2022.yaml --source-config config.yaml)",
+                "python -X utf8 scripts/17_credit_profile.py   (và: config_wc2022.yaml --source-config config.yaml)",
                 "python -X utf8 -m pytest tests -q"]:
         D.p(cmd, align="left", after=1, size=10)
     D.p("")
@@ -1192,7 +1531,7 @@ if __name__ == "__main__":
     ap.add_argument("config", nargs="?", default=None)
     ap.add_argument("--target-config", default="config_wc2022.yaml")
     ap.add_argument("--out", default="BaoCaoTongKet_XAI_GNN.docx")
-    ap.add_argument("--date", default="21/11/2026")
+    ap.add_argument("--date", default="25/11/2026")
     a = ap.parse_args()
     cfg = load_config(a.config)
     cfg_t = load_config(a.target_config) if Path(a.target_config).exists() else None

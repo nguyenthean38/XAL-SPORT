@@ -80,3 +80,39 @@ def test_deletion_drops_on_additive_game():
     assert d["reversed"] == pytest.approx(0.02)
     d2 = deletion_drops(v, {"true": w}, k=2)
     assert d2["true"] == pytest.approx(0.40) and d2["random"] == pytest.approx(2 * w.mean())
+
+
+# --------------------------------------------------------------------------- #
+# Độ ổn định: quy về 90 phút theo từng cột, và kiểm định hiệu độ ổn định
+# --------------------------------------------------------------------------- #
+def _stability_frame(seed=0, n_players=40, n_matches=6):
+    """Mỗi cầu thủ có một mức năng lực cố định; ``good`` = năng lực + nhiễu nhỏ, ``noisy`` = nhiễu thuần."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for p in range(n_players):
+        skill = rng.normal()
+        for m in range(n_matches):
+            minutes = float(rng.integers(45, 95))
+            rows.append({"player_id": p, "match_id": m, "minutes": minutes,
+                         "good": (skill + 0.1 * rng.normal()) * minutes / 90.0, "noisy": rng.normal(), "flat": skill})
+    return pd.DataFrame(rows)
+
+
+def test_split_half_stability_per90_per_column():
+    from xai_football.credit import split_half_stability
+    df = _stability_frame()
+    both = split_half_stability(df, ["good", "flat"], per90={"good"}, n_boot=50).set_index("column")
+    assert bool(both.loc["good", "per90"]) and not bool(both.loc["flat", "per90"])
+    assert both.loc["flat", "rho_split_half"] == pytest.approx(1.0)        # điểm không đổi giữa các trận, không chia theo phút
+    assert both.loc["good", "rho_split_half"] > 0.9
+    all90 = split_half_stability(df, ["flat"], per90=True, n_boot=50).set_index("column")
+    assert all90.loc["flat", "rho_split_half"] < 1.0                        # chia điểm không cộng dồn cho số phút làm méo thứ hạng
+
+
+def test_stability_difference_sign_and_ci():
+    from xai_football.credit import stability_difference
+    df = _stability_frame(seed=1)
+    d = stability_difference(df, "good", "noisy", n_boot=300)
+    assert d["diff"] > 0.5 and d["ci_low"] > 0 and d["p_boot"] < 0.05 and d["n_players"] == 40
+    same = stability_difference(df, "good", "good", n_boot=100)
+    assert same["diff"] == pytest.approx(0.0) and same["ci_low"] == pytest.approx(0.0) and same["ci_high"] == pytest.approx(0.0)

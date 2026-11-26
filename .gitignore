@@ -1,4 +1,4 @@
-data/
+/data/
 outputs/
 __pycache__/
 *.pyc
@@ -11,3 +11,6 @@ docs/KE_HOACH_SHAPLEY.md
 scripts/tools/compare_with_dpkltn.py
 scripts/tools/check_overlap.py
 ~$*
+
+# ảnh chụp kiểm tra giao diện
+.playwright-mcp/

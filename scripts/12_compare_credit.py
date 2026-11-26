@@ -230,8 +230,21 @@ if __name__ == "__main__":
     print(comp.drop(columns="method").to_string(index=False, float_format=lambda v: f"{v:.3f}"))
 
     # ---------------- B. độ ổn định ----------------
-    stab = split_half_stability(df, [*SHAP_VARIANTS, *others, TARGET])
+    # Mỗi cách chấm được đo trên điểm CỘNG DỒN gốc của nó rồi quy về 90 phút. Ba cột *_norm của bước 09 đã chuẩn hoá
+    # min-max trong (trận, đội): chia chúng cho số phút làm méo thứ hạng và hạ thấp độ ổn định một cách giả tạo
+    # (rà soát 25/11/2026: GNNExplainer 0.65 khi đo trên xai_norm, 0.75 khi đo trên xai_raw). PageRank và điểm kết hợp
+    # không phải điểm cộng dồn nên lấy trung bình theo trận, không quy về 90 phút.
+    STAB_SOURCE = {"xai_norm": "xai_raw", "xai_uniform_norm": "xai_uniform_raw", "involvement_norm": "involvement_raw"}
+    NOT_ADDITIVE = {"c_norm", "hc"}
+    keys = [*SHAP_VARIANTS, *others, TARGET]
+    src = {k: (STAB_SOURCE[k] if STAB_SOURCE.get(k) in df.columns else k) for k in keys}
+    stab = split_half_stability(df, list(src.values()), per90={v for k, v in src.items() if k not in NOT_ADDITIVE})
+    stab.insert(1, "source_column", stab["column"])
+    stab["column"] = keys
     stab["method"] = stab.column.map({**SHAP_VARIANTS, **others, TARGET: "xG + xA (nhãn)"})
+    # bản cũ (đo trên cột đã chuẩn hoá, quy mọi cột về 90 phút) – giữ để đối chiếu trước / sau
+    old = split_half_stability(df, keys).set_index("column")["rho_split_half"]
+    stab["rho_split_half_normalised_per90"] = stab.column.map(old)
     stab.to_csv(sdir / "stability.csv", index=False)
     print("\n=== Độ ổn định (trận lẻ so với trận chẵn, cầu thủ ≥ 4 trận, điểm / 90 phút) ===")
     print(stab.drop(columns="method").to_string(index=False, float_format=lambda v: f"{v:.3f}"))

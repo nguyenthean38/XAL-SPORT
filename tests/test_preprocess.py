@@ -113,3 +113,13 @@ def test_label_target_symmetric_cut():
     poss_old = label_target(ev, "shot", symmetric_cut=False)
     assert poss_old[(poss_old.match_id == 1) & (poss_old.possession == 1)].iloc[0].cut_index == 3
     assert np.isinf(poss_old[(poss_old.match_id == 1) & (poss_old.possession == 2)].iloc[0].cut_index)
+
+
+def test_drop_shootout_removes_only_period_5():
+    from xai_football.data.preprocess import drop_shootout
+    ev = pd.DataFrame({"match_id": [1, 1, 1, 1, 2], "period": [1, 4, 5, 5, 2],
+                       "type": ["Pass", "Shot", "Shot", "Half Start", "Shot"]})
+    out = drop_shootout(ev)
+    assert out["period"].tolist() == [1, 4, 2]                  # phạt đền trong trận (period 1–4) vẫn giữ
+    assert out.index.tolist() == [0, 1, 2]
+    assert drop_shootout(out).equals(out)                       # không có luân lưu thì không đổi

@@ -12,8 +12,7 @@ Tài liệu này là **hợp đồng giao diện** giữa các bước. Mọi sc
   qua `xai_football.config.set_seed`.
 * Mọi script nhận đường dẫn config làm tham số 1 (mặc định `config.yaml`); dùng
   `load_config`, `resolve(cfg, "data.processed_dir")`, … để lấy đường dẫn.
-* Không rò rỉ nhãn: đặc trưng của possession chỉ dùng sự kiện **trước cú sút đầu tiên**
-  (`first_shot_index`), mọi thống kê học được (xT, chuẩn hoá đặc trưng, mô hình) chỉ fit trên
+* Không rò rỉ nhãn: đặc trưng của possession chỉ dùng sự kiện có `index < cut_index` (cắt đối xứng, §1b), mọi thống kê học được (xT, chuẩn hoá đặc trưng, mô hình) chỉ fit trên
   các trận `split["train"]`.
 * Kết quả số luôn ghi ra CSV trong `outputs/` và in tóm tắt ra stdout để đưa vào báo cáo.
 
@@ -21,7 +20,7 @@ Tài liệu này là **hợp đồng giao diện** giữa các bước. Mọi sc
 
 | File | Nội dung |
 |---|---|
-| `data/processed/events.parquet` | 187,924 sự kiện Euro 2024; cột chính: `match_id, possession, possession_team, team, player_id, player, position, type, index, period, timestamp, minute, second, x, y, end_x, end_y` (chuẩn hoá [0,1]), `pass_outcome` ("Complete" = thành công), `pass_recipient_id`, `shot_statsbomb_xg`, `shot_outcome`, `under_pressure`, `pass_length`, `pass_assisted_shot_id`, `play_pattern`, `dist_goal`, `angle_goal`, `duration` |
+| `data/processed/events.parquet` | 187,864 sự kiện Euro 2024 (đã bỏ loạt sút luân lưu, `preprocess.drop_shootout`); cột chính: `match_id, possession, possession_team, team, player_id, player, position, type, index, period, timestamp, minute, second, x, y, end_x, end_y` (chuẩn hoá [0,1]), `pass_outcome` ("Complete" = thành công), `pass_recipient_id`, `shot_statsbomb_xg`, `shot_outcome`, `under_pressure`, `pass_length`, `pass_assisted_shot_id`, `play_pattern`, `dist_goal`, `angle_goal`, `duration` |
 | `data/processed/possessions.parquet` | 7,180 possession: `match_id, possession, team, team_id, period, start_minute, n_events, n_passes, has_shot, has_goal, first_shot_index, cut_index, sum_xg, play_pattern, y, split` |
 | `data/processed/split.json` | `{"train": [match_id...], "val": [...], "test": [...]}` 36/8/7 trận |
 | `data/raw/matches.parquet`, `data/raw/lineups/*.parquet` | thông tin trận, đội hình (có `nickname`) |
@@ -191,7 +190,29 @@ Bước 11–13 thay cách chia công đó bằng giá trị Shapley chính xác
 * `scripts/13_sanity_check.py`: `season_ranking.csv`, `team_of_tournament_check.csv` (danh sách UEFA ghi cứng kèm URL
   và ngày tra). Chỉ để kiểm tra, không dùng để chọn tham số.
 
-## 7b. Trạng thái hiện thực (cập nhật 21/11/2026)
+## 7a-bis. Bước 14–17 – Đối chứng và kiểm tra độ vững (thêm 25/11/2026)
+
+Trả lời hai góp ý của giảng viên về báo cáo 21/11: (1) sao không dùng TreeSHAP trên VAEP-lite; (2) Shapley hơn gì khi tương quan
+với xG + xA không vượt trội. Không bước nào huấn luyện GNN.
+
+* `scripts/14_vaep_treeshap.py [config] [--source-config] [--stage state|action|all]`: khớp lại VAEP-lite trên train giải nguồn
+  (tất định), TreeSHAP cho từng trạng thái, quy 12 đặc trưng "thuộc về hành động" của mỗi khối (hiện tại, trước 1, trước 2) về
+  người thực hiện; `t`, `period`, `dt`, `same_team` vào ô bối cảnh (`player_id = -2`), hành động trước của đối phương vào ô `-1`.
+  Ba biến thể `vshap_state` (TreeSHAP can thiệp, thang xác suất, trạng thái cuối = dự đoán của possession vì Σ V(a) lồng nhau),
+  `vshap_action`, `vshap_action_all` (TreeSHAP theo đường đi, log-odds, mọi hành động); chọn trên val (`vaep_shap_selection.json`).
+  Hợp đồng: `|Σ V(a) − P_cuối| < 1e-9` với `vaep_possession_scores.csv`. File tạm `_cache_vshap_*.npz` có thể xoá.
+* `explain/shapley.interaction_from_values(v)`: chỉ số tương tác Shapley [n, n] từ bảng v [2^n].
+* `scripts/15_shapley_interaction.py`: `interaction_pairs.parquet` (mỗi dòng = một cặp trong một possession, `player_a < player_b`),
+  `player_marginals.parquet` (`phi, leave_one_out = v(N) − v(N∖i), solo = v({i}) − v(∅)`), `interaction_summary.csv`,
+  `interaction_{top,bottom}_pairs.csv`.
+* `scripts/16_seed_robustness.py [--only-seed S]`: `player_shapley_{mode}_seed{S}.parquet`, `seed_robustness.csv`, `seed_agreement.csv`.
+* `credit.split_half_stability(..., per90=<tập cột>)` và `credit.stability_difference`: độ ổn định phải đo trên điểm CỘNG DỒN gốc
+  (`xai_raw`, không phải `xai_norm`); cột `source_column` của `stability.csv` ghi cột đã dùng.
+* `scripts/17_credit_profile.py`: `credit_profile.csv` – mỗi cách chấm một dòng: `rho_xg_xa, rho_buildup_nf, stability,
+  share_nonfinisher, zero_share, sum_ratio, deletion_drop` và các cột `d_*` (Shapley trừ cách đó, kèm p / CI).
+  "Người kết thúc" = người sút cú sút đầu tiên của possession + người chuyền quyết định (`shot_key_pass_id`).
+
+## 7b. Trạng thái hiện thực (cập nhật 25/11/2026)
 
 | Bước | Script | Module | Trạng thái |
 |---|---|---|---|
@@ -205,6 +226,10 @@ Bước 11–13 thay cách chia công đó bằng giá trị Shapley chính xác
 | 11 | 11_shapley (--part / --from-parts) | explain/shapley | xong, Euro 2024 và WC 2022 |
 | 12 | 12_compare_credit | credit | xong, Euro 2024 và WC 2022 |
 | 13 | 13_sanity_check | – | xong (Euro 2024) |
+| 14 | 14_vaep_treeshap (--stage) | baselines/vaep_lite | xong, Euro 2024 và WC 2022 |
+| 15 | 15_shapley_interaction | explain/shapley | xong, Euro 2024 và WC 2022 |
+| 16 | 16_seed_robustness (--only-seed) | explain/shapley | xong, Euro 2024 và WC 2022 |
+| 17 | 17_credit_profile | credit | xong, Euro 2024 và WC 2022 |
 | Báo cáo | make_report.py → BaoCaoTongKet_XAI_GNN.docx | – | sinh tự động từ CSV |
 | Kiểm chứng | check_cut_leak.py, check_batched_explainer.py | – | tái lập các con số ở §1b và mục 4.3 báo cáo |
 
@@ -215,5 +240,8 @@ Bước 11–13 thay cách chia công đó bằng giá trị Shapley chính xác
   (forward đúng shape, chạy với batch=None), hybrid (α=1 ⇒ HC = C_norm, α=0 ⇒ HC = XAI_norm).
 * Shapley: lời giải tay 3 người chơi, trò chơi cộng tính, đối xứng, người chơi vô dụng, định nghĩa theo hoán vị,
   v(N) = dự đoán của mô hình, đồ thị con dựng tay cho từng hàm giá trị, khôi phục số đường chuyền khi bị cắt ở 2.
-* Credit: xGChain / xGBuildup trên possession dựng tay, kiểm định ghép cặp, độ ổn định, xoá cầu thủ trên trò chơi cộng tính.
+* Credit: xGChain / xGBuildup trên possession dựng tay, kiểm định ghép cặp, độ ổn định (quy về 90 phút theo từng cột, hiệu độ ổn
+  định), xoá cầu thủ trên trò chơi cộng tính.
+* Tương tác Shapley: trò chơi cộng tính (= 0), cặp bổ trợ thuần (= 1), cặp thay thế (= −1), trò chơi 2-cộng tính khôi phục φ.
+* Tiền xử lý: bỏ loạt sút luân lưu, giữ phạt đền trong trận.
 * `requirements.txt` cập nhật; README cập nhật thứ tự chạy 01 → 13 và bảng kết quả.

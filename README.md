@@ -11,8 +11,9 @@ khám phá tri thức thể thao". Thiết kế chi tiết và hợp đồng gia
 
 ## Pipeline
 
-Mười ba bước chạy tuần tự, mỗi bước là một script trong `scripts/`. Chỉ bước 07 có huấn luyện mô hình; bước 11
-dùng lại mô hình GAT của bước 07 và chỉ chạy suy luận. Phần riêng của đồ án là các bước 11 → 13.
+Mười chín bước chạy tuần tự, mỗi bước là một script trong `scripts/`. Chỉ bước 07 có huấn luyện GNN; từ bước 11 trở đi
+chỉ dùng lại các mô hình GAT của bước 07 và chạy suy luận. Phần riêng của đồ án là các bước 11 → 17; bước 18 kiểm thử đầy đủ
+trên World Cup 2022 và bước 19 xuất dữ liệu cho trang web trong `web/`.
 
 ```mermaid
 flowchart TD
@@ -31,11 +32,20 @@ flowchart TD
     S06 --> S12
     S09 --> S12
     S12 --> S13["13 · Đối chiếu Đội hình tiêu biểu<br/>UEFA EURO 2024"]
-    S12 --> REP["make_report · Báo cáo Word<br/>mọi số liệu đọc từ outputs/"]
+    S06 --> S14["14 · Đối chứng: TreeSHAP trên VAEP-lite<br/>quy về cầu thủ"]
+    S11 --> S15["15 · Tương tác Shapley giữa hai cầu thủ<br/>bỏ-một-người, một mình"]
+    S07 --> S16["16 · Shapley trên GAT seed 43, 44<br/>độ vững theo lần huấn luyện"]
+    S12 --> S17["17 · Hồ sơ nhiều tiêu chí<br/>của mọi cách ghi công"]
+    S14 --> S17
+    S15 --> S17
+    S17 --> REP["make_report · Báo cáo Word<br/>mọi số liệu đọc từ outputs/"]
     S07 --> S10["10 · World Cup 2022<br/>mô hình Euro, không tinh chỉnh"]
     S10 --> S11
+    S17 --> S18["18 · Kiểm thử đầy đủ trên World Cup 2022<br/>chạy lại từ checkpoint, đối chiếu số đã lưu"]
+    S10 --> S18
+    S18 --> S19["19 · Xuất dữ liệu"] --> WEB["web/ · Trang web tương tác"]
     classDef main fill:#1F7A5C,stroke:#0F3D2E,color:#ffffff;
-    class S11,S12,S13 main;
+    class S11,S12,S13,S14,S15,S16,S17,S18 main;
 ```
 
 | Bước | Script | Làm gì | Kết quả |
@@ -52,7 +62,13 @@ flowchart TD
 | 10 | `10_generalize.py` | Chạy mô hình Euro trên World Cup 2022 | `outputs/wc2022/` |
 | **11** | `11_shapley.py` | **Giá trị Shapley chính xác của từng cầu thủ** trong từng possession, cộng thành điểm theo trận | `outputs/shapley/player_shapley_*.parquet` |
 | **12** | `12_compare_credit.py` | So Shapley với GNNExplainer, PageRank, xT, VAEP, xGChain, xGBuildup; độ ổn định; xoá cầu thủ | `outputs/shapley/*.csv`, `waterfall_*.png` |
-| **13** | `13_sanity_check.py` | Xếp hạng cả giải, đối chiếu Đội hình tiêu biểu UEFA | `outputs/shapley/season_ranking.csv` |
+| **13** | `13_sanity_check.py` | Xếp hạng cả giải, đối chiếu Đội hình tiêu biểu UEFA (Euro) hoặc giải thưởng cá nhân của FIFA (World Cup) | `outputs/shapley/season_ranking.csv` |
+| **14** | `14_vaep_treeshap.py` | Đối chứng: TreeSHAP trên VAEP-lite, quy đặc trưng về người thực hiện hành động | `outputs/shapley/vaep_shap_*.csv` |
+| **15** | `15_shapley_interaction.py` | Chỉ số tương tác Shapley giữa hai cầu thủ; hai cách chấm bỏ-một-người và một mình | `outputs/shapley/interaction_*.csv`, `player_marginals.parquet` |
+| **16** | `16_seed_robustness.py` | Shapley trên GAT seed 43, 44 (đã lưu), đồng thuận giữa ba seed | `outputs/shapley/seed_*.csv` |
+| **17** | `17_credit_profile.py` | Hồ sơ nhiều tiêu chí của mọi cách ghi công, kiểm định ghép cặp so với Shapley | `outputs/shapley/credit_profile.csv` |
+| **18** | `18_external_test.py` | Kiểm thử đầy đủ trên World Cup 2022: chạy lại suy luận từ checkpoint và đối chiếu với số đã lưu; độ đo phân loại kèm khoảng tin cậy bootstrap theo trận; bảng v(S) của mọi nhóm con; xoá cầu thủ trên mọi pha bóng; fidelity của GNNExplainer | `outputs/wc2022/full_test/` |
+| **19** | `19_export_web.py` | Xuất kết quả World Cup 2022 thành dữ liệu cho trang web | `web/data/` |
 | — | `make_report.py` | Dựng báo cáo Word từ các file kết quả | `BaoCaoTongKet_XAI_GNN.docx` |
 
 Ví dụ đầu ra của bước 12: xác suất dẫn đến cú sút của một pha bóng được chia cho từng cầu thủ, các phần cộng lại
@@ -85,8 +101,16 @@ python -X utf8 scripts/10_generalize.py       # kiểm tra tổng quát hoá tr�
 python -X utf8 scripts/11_shapley.py          # Shapley chính xác của cầu thủ (2 hàm giá trị) + điểm theo trận -> outputs/shapley/
 python -X utf8 scripts/12_compare_credit.py   # so với GNNExplainer, PageRank, xT, VAEP, xGChain, xGBuildup; ổn định; xoá cầu thủ; hình thác nước
 python -X utf8 scripts/13_sanity_check.py     # đối chiếu với Đội hình tiêu biểu UEFA EURO 2024
+python -X utf8 scripts/14_vaep_treeshap.py    # đối chứng TreeSHAP trên VAEP-lite (chạy dài: --stage state, rồi --stage action, rồi không cờ)
+python -X utf8 scripts/15_shapley_interaction.py  # tương tác giữa hai cầu thủ, bỏ-một-người, một mình
+python -X utf8 scripts/16_seed_robustness.py  # Shapley trên seed 43, 44 (chạy dài: --only-seed 43 trước)
+python -X utf8 scripts/17_credit_profile.py   # hồ sơ nhiều tiêu chí (cần 12, 14, 15)
+# bốn bước 14–17 chạy được cho World Cup 2022 bằng: config_wc2022.yaml --source-config config.yaml
 python -X utf8 scripts/11_shapley.py config_wc2022.yaml --source-config config.yaml         # Shapley trên World Cup 2022, mô hình Euro
 python -X utf8 scripts/12_compare_credit.py config_wc2022.yaml --source-config config.yaml  # -> outputs/wc2022/shapley/
+python -X utf8 scripts/13_sanity_check.py config_wc2022.yaml --source-config config.yaml    # xếp hạng World Cup, đối chiếu giải thưởng FIFA
+python -X utf8 scripts/18_external_test.py config_wc2022.yaml --source-config config.yaml   # kiểm thử đầy đủ trên World Cup (chạy dài: --stage predict | shapley | explainer | report)
+python -X utf8 scripts/19_export_web.py config_wc2022.yaml --source-config config.yaml      # dữ liệu cho web/ ; kiểm: node web/tests/verify_data.mjs
 python -X utf8 scripts/check_cut_leak.py          # kiểm chứng rò rỉ nhãn theo cách cắt -> outputs/leak_check.csv
 python -X utf8 scripts/check_batched_explainer.py # kiểm chứng giải thích theo lô vs đơn lẻ -> outputs/explanations/batched_vs_single_gat.csv
 python -X utf8 -m pytest tests -q             # kiểm thử
@@ -114,6 +138,24 @@ Mọi script nhận file config làm tham số 1 (mặc định `config.yaml`). 
 * **Thí nghiệm ban đầu**: `K_α = α·PageRank_norm + (1−α)·XAI_norm` với XAI_norm suy từ trọng số cạnh GNNExplainer;
   α* = 0 trên validation, tức centrality không bổ sung thông tin. Giữ lại làm phương pháp so sánh.
 
+## Trang web kết quả World Cup 2022
+
+`web/index.html` trình bày toàn bộ kết quả kiểm thử trên World Cup 2022 (mô hình học ở Euro 2024, không tinh chỉnh). Bấm đúp để mở,
+hoặc `python -m http.server 8000 --directory web` rồi vào `http://localhost:8000`. Không cần cài gì thêm, không cần mạng (trừ phông chữ).
+
+| Trang | Nội dung |
+|---|---|
+| Tổng quan | Giao thức học ở Euro, thử ở World Cup; các kết quả chính; một pha bóng ví dụ |
+| Dự đoán | AUC-ROC / AUC-PR của GAT, GCN, xT, VAEP-lite kèm khoảng tin cậy bootstrap theo trận; độ hiệu chỉnh; ma trận nhầm lẫn; theo vòng đấu, kiểu pha bóng, từng trận |
+| Pha bóng | Chọn trận và pha bóng: đồ thị mô hình thấy vẽ trên sân, chia xác suất theo Shapley, bật / tắt từng cầu thủ để xem v(S), so năm cách chấm, ma trận tương tác |
+| Cầu thủ | Xếp hạng cả giải theo mọi cách chấm, từng trận của một cầu thủ, đối chiếu giải thưởng cá nhân của FIFA |
+| So sánh cách chấm | Hồ sơ nhiều tiêu chí (World Cup và Euro), xoá cầu thủ trên mọi pha bóng, độ vững theo seed, tương tác, fidelity của GNNExplainer |
+| Phương pháp | Định nghĩa trò chơi, bảng đối chiếu chạy lại từ checkpoint, mã băm checkpoint, lệnh chạy lại, giới hạn |
+
+Mọi con số trên trang đọc từ `web/data/` do bước 19 xuất ra từ `outputs/`. Trang Pha bóng nạp nguyên bảng v(S) của 2^n nhóm con
+(1.133.040 giá trị cho 9.293 pha bóng) và tính lại giá trị Shapley trong trình duyệt; `node web/tests/verify_data.mjs` kiểm rằng kết quả
+đó trùng với bước 11 (sai lệch < 1e-12) và bảng xếp hạng trùng với bước 13.
+
 ## Cấu trúc
 
 ```
@@ -129,10 +171,13 @@ src/xai_football/
   models/gnn.py             GraphClassifier (GCN / GATv2), chuẩn hoá, lưu/nạp, dự đoán
   explain/metrics.py        fidelity+/−, sparsity, stability, baseline ngẫu nhiên
   explain/gnn_explainer.py  GNNExplainer theo lô (đã sửa hàm mục tiêu), mask cạnh -> cầu thủ
-  explain/shapley.py        Shapley chính xác: bảng v(S) cho 2^n nhóm con, hai hàm giá trị, kiểm tra tính hiệu quả
-  credit.py                 xGChain / xGBuildup, kiểm định ghép cặp, độ ổn định hai nửa, phép thử xoá cầu thủ
+  explain/shapley.py        Shapley chính xác: bảng v(S) cho 2^n nhóm con, hai hàm giá trị, kiểm tra tính hiệu quả,
+                            chỉ số tương tác giữa hai người chơi
+  evaluation.py             độ đo của bước 18: AUC, Brier, ECE, ma trận nhầm lẫn, đường ROC / PR, bootstrap theo trận
+  credit.py                 xGChain / xGBuildup, kiểm định ghép cặp, độ ổn định hai nửa và hiệu độ ổn định, phép thử xoá cầu thủ
   hybrid.py                 điểm cầu thủ từ GNNExplainer, phép kết hợp tuyến tính với centrality, grid search α
-scripts/                    các bước chạy tuần tự 01 → 13
+scripts/                    các bước chạy tuần tự 01 → 19
+web/                        trang web tương tác (HTML + JavaScript thuần, không cần máy chủ)
 tests/                      pytest
 outputs/                    kết quả (csv, png, models)
 docs/DESIGN.md              thiết kế & hợp đồng giao diện
@@ -142,23 +187,42 @@ docs/DESIGN.md              thiết kế & hợp đồng giao diện
 
 | Mốc | Kết quả |
 |---|---|
-| Dữ liệu | 187,924 sự kiện, 7,180 possession (15.7% có sút), 6,753 đồ thị possession, split theo trận 36/8/7 |
-| Dự đoán possession → sút (880 possession test có đồ thị), AUC-ROC / AUC-PR | xT 0.893 / 0.501 · VAEP-lite 0.951 / 0.787 · GCN 0.857 / 0.515 · **GAT 0.893 / 0.605** (3 seed) |
+| Dữ liệu | 187,864 sự kiện (đã bỏ 60 sự kiện của loạt sút luân lưu), 7,180 possession (15.7% có sút), 6,753 đồ thị possession, split theo trận 36/8/7 |
+| Dự đoán possession → sút (880 possession test có đồ thị), AUC-ROC / AUC-PR | xT 0.888 / 0.483 · VAEP-lite 0.951 / 0.785 · GCN 0.857 / 0.515 · **GAT 0.893 / 0.605** (3 seed) |
 | Giải thích GNNExplainer (GAT, test; theo lô đã sửa hàm mục tiêu) | fidelity+ 0.055 vs ngẫu nhiên 0.044; fidelity− 0.038 vs 0.045; sparsity 0.75; stability Spearman 0.61 vs 0.04 |
-| Centrality thuần – Spearman với xG+xA | 0.07–0.22 (PageRank cao nhất 0.216) |
-| Thí nghiệm ban đầu: α·PageRank + (1−α)·điểm GNNExplainer, α chọn trên val | **α* = 0** với nhãn xG+xA → chỉ còn điểm GNNExplainer; ρ test = 0.563 so với PageRank 0.091, xT 0.159, VAEP-lite 0.335 (đều p < 0.01) |
+| Centrality thuần – Spearman với xG+xA | 0.07–0.22 (PageRank cao nhất 0.224) |
+| Thí nghiệm ban đầu: α·PageRank + (1−α)·điểm GNNExplainer, α chọn trên val | **α* = 0** với nhãn xG+xA → chỉ còn điểm GNNExplainer; ρ test = 0.563 so với PageRank 0.091, xT 0.198, VAEP-lite 0.315 (đều p < 0.01) |
 | Đối chứng explainer | mask đều ρ = 0.390, Σŷ ρ = 0.380 → trọng số cạnh GNNExplainer **đóng góp thực** (+0.17, p = 0.004) |
-| Tổng quát hoá World Cup 2022 (không tinh chỉnh) | GAT AUC-ROC 0.915 / AUC-PR 0.625; điểm GNNExplainer ρ = 0.532 so với PageRank 0.102, xT 0.283 |
+| Tổng quát hoá World Cup 2022 (không tinh chỉnh) | GAT AUC-ROC 0.915 / AUC-PR 0.625; điểm GNNExplainer ρ = 0.539 so với PageRank 0.103, xT 0.291 |
 | **Shapley chính xác** (GAT seed 42, không huấn luyện lại) | 6,753 đồ thị, 991,868 nhóm con mỗi hàm giá trị; sai lệch tính hiệu quả lớn nhất 2e-16; v(N) khớp ŷ bước 07 tới 2e-7 |
 | Chọn biến thể trên val | "thay bằng trung bình" ρ val 0.644 (đường cơ sở tỉ lệ nền 0.615); "xoá cầu thủ" 0.401 / 0.511 (đồ thị con ngoài phân phối huấn luyện) |
-| Shapley – Spearman với xG+xA, test (14 đội-trận) | **0.627**; GNNExplainer 0.563 (hiệu +0.064, p = 0.90, **chưa** có ý nghĩa); xGChain 0.462 (p = 0.017); xGBuildup 0.176, VAEP-lite 0.335, xT 0.159, PageRank 0.091 (đều p < 0.001) |
-| Shapley – World Cup 2022 (127 đội-trận, mô hình Euro) | **0.556**; GNNExplainer 0.532 (p = 0.33); xGChain 0.557 (p = 0.92); xGBuildup 0.239, xT 0.283, VAEP-lite 0.244, PageRank 0.102 (đều p < 0.001) |
-| Độ ổn định (trận lẻ vs trận chẵn, cầu thủ ≥ 4 trận, điểm / 90 phút) | Shapley **0.84** (WC 0.78); GNNExplainer 0.65 (0.63); PageRank 0.71; xG+xA 0.65; xGChain 0.32; xGBuildup 0.22 |
+| Shapley – Spearman với xG+xA, test (14 đội-trận) | **0.627**; GNNExplainer 0.563 (hiệu +0.064, p = 0.90, **chưa** có ý nghĩa); xGChain 0.462 (p = 0.017); xGBuildup 0.176, VAEP-lite 0.315, xT 0.198, PageRank 0.091 (đều p < 0.001) |
+| Shapley – World Cup 2022 (127 đội-trận, mô hình Euro) | **0.562**; GNNExplainer 0.539 (p = 0.34); xGChain 0.537 (p = 0.27); xGBuildup 0.240, xT 0.291, VAEP-lite 0.235, PageRank 0.103 (đều p < 0.001) |
+| Độ ổn định (trận lẻ vs trận chẵn, cầu thủ ≥ 4 trận, đo trên điểm cộng dồn gốc / 90 phút) | Shapley **0.84** (WC **0.78**, là con số chính vì mọi trận WC đều chưa thấy); GNNExplainer 0.75 (0.65); PageRank 0.76 (0.77); xG+xA 0.66 (0.58); xGChain 0.30 (0.17); xGBuildup 0.22 (0.12) |
 | Xoá cầu thủ quan trọng nhất (test, mức giảm ŷ) | theo Shapley **0.102**; theo GNNExplainer 0.033; ngẫu nhiên 0.029; tối đa có thể 0.106 |
-| Đội hình tiêu biểu UEFA EURO 2024 (10 cầu thủ ngoài khung thành, trong nhóm 25% đầu của tuyến) | Shapley 9/10; GNNExplainer 6; xG+xA 6; xGChain 9; xGBuildup 10 |
+| Đội hình tiêu biểu UEFA EURO 2024 (10 cầu thủ ngoài khung thành, trong nhóm 25% đầu của tuyến) | Shapley 9/10; GNNExplainer 9; xG+xA 5; xGChain 9; xGBuildup 10 (không phân biệt được Shapley với GNNExplainer) |
+| **Đối chứng TreeSHAP trên VAEP-lite** (quy về cầu thủ; WC, 127 đội-trận) | ρ xG+xA 0.598 so với Shapley 0.562 (p = 0.07, ngang nhau); nhưng chỉ chia cho ≤ 3 người thực hiện các hành động cuối: 60% cầu thủ tham gia nhận đúng 0; người không sút, không chuyền quyết định nhận 2.9% tổng điểm (Shapley 31.4%); Spearman với xGBuildup trong nhóm xG+xA = 0 là −0.02 (Shapley 0.28) |
+| **Có cần xét mọi nhóm con không** (cùng GNN; WC) | tổng điểm / dự đoán: Shapley 100%, bỏ-một-người 69%, một mình 130%. Bỏ-một-người: ρ 0.297, ổn định 0.50. Một mình: ρ 0.632, ổn định 0.85 (cao hơn Shapley nhưng không phải phép chia) |
+| **Tương tác Shapley giữa hai cầu thủ** | trung bình \|I_ij\| = 35% của \|φ\| trung bình: trò chơi không cộng tính. Cặp (kiến tạo, sút) có I trung bình −0.12 (Euro) / −0.17 (WC), âm ở hơn 80% possession: hai người kết thúc thay thế nhau |
+| **Kiểm thử đầy đủ trên World Cup 2022** (bước 18, 64 trận, 9,293 pha bóng) | 29 / 29 phép chạy lại từ checkpoint cho đúng số đã lưu. GAT seed 42: AUC-ROC 0.913 (khoảng 95% bootstrap theo trận 0.906–0.920), AUC-PR 0.604; tại ngưỡng của Euro precision 0.608, recall 0.469. Cùng học ở Euro: xT 0.907 / 0.475, VAEP-lite 0.961 / 0.792. ŷ chưa hiệu chỉnh (ECE 0.132, ŷ trung bình 0.257 so với tỉ lệ thật 0.124) |
+| **Xoá cầu thủ trên mọi pha bóng World Cup** (7,475 pha bóng đủ điều kiện) | bỏ người điểm Shapley cao nhất: ŷ giảm 0.107 (tối đa có thể 0.109); theo GNNExplainer 0.034; ngẫu nhiên 0.032 |
+| **GNNExplainer trên mọi pha bóng World Cup** | fidelity+ 0.059 so với ngẫu nhiên 0.049; fidelity− 0.039 so với 0.045 (đều p < 0.001); chạy lại cùng seed cho mask trùng khít |
+| **Giải thưởng cá nhân FIFA World Cup 2022** (5 cầu thủ ngoài khung thành) | Messi hạng 1, Mbappé 2, Modrić 5, Enzo Fernández 36, Giroud 73 trong 323 cầu thủ; 4 / 5 nằm trong nhóm 25% đầu của tuyến (GNNExplainer cũng 4 / 5) |
+| **Độ vững theo seed** (GAT seed 42 / 43 / 44) | Spearman điểm cả giải giữa các seed 0.96–0.98 (Euro và WC); ρ xG+xA test 0.627 / 0.677 / 0.645 |
+
+Kết luận trung thực: Shapley **không** đứng đầu ở tiêu chí tương quan nào (TreeSHAP trên VAEP-lite và điểm "một mình" ngang hoặc hơn về
+xG+xA; GNNExplainer và PageRank phân biệt người triển khai tốt hơn). Điều chỉ Shapley có là vừa cộng đủ thành dự đoán, vừa chấm mọi
+cầu thủ tham gia, và không yếu rõ ở tiêu chí nào. Bảng đầy đủ: `outputs/shapley/credit_profile.csv` (và bản World Cup).
+
+Thay đổi ngày 25/11/2026 so với bản 21/11: (i) bỏ loạt sút luân lưu ở bước tiền xử lý (`preprocess.drop_shootout`), không đồ thị nào đổi;
+(ii) độ ổn định đo trên điểm cộng dồn gốc của từng cách chấm thay vì điểm đã chuẩn hoá min-max (GNNExplainer 0.65 → 0.75 trên Euro);
+(iii) điểm cả giải của GNNExplainer là tổng điểm gốc (đối chiếu UEFA 6 → 9); (iv) thêm các bước 14–17.
 
 Lưu ý kỹ thuật: khi giải thích theo lô, phải chia hệ số `edge_size` của GNNExplainer cho số đồ thị trong lô
 (xem `explain/gnn_explainer.explain_batch`); nếu không mask co về đều và explainer trông như vô dụng.
 
 Báo cáo tổng kết: `python -X utf8 scripts/make_report.py` → `BaoCaoTongKet_XAI_GNN.docx` (mọi số liệu đọc từ `outputs/`).
-Các báo cáo tiến độ tuần: `BaoCaoTienDo_*.docx`, `report_01_09.docx`.
+Slide: `BaoCao_Shapley_XAI_GNN.pptx` (15 trang, lập luận Shapley và trả lời góp ý) dựng bằng `scripts/slides/slide_facts.py` rồi
+`scripts/slides/build_slides_shapley.js`; `BaoCaoGiuaKy_XAI_GNN.pptx` là bộ slide giữa kỳ (Hybrid Centrality), giữ làm lưu trữ.
+Các báo cáo tiến độ tuần: `BaoCaoTienDo_*.docx`, `report_01_09.docx`. Bản 25/11 (`scripts/tools/build_progress_25_11.py`) trả lời hai góp ý của
+giảng viên về báo cáo 21/11 và phân định với khóa luận cùng hướng.

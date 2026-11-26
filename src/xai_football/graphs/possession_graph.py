@@ -4,9 +4,9 @@
         nhận của một đường chuyền).
 Cạnh  = đường chuyền có hướng (passer → recipient), gộp các đường chuyền lặp lại
         giữa cùng một cặp cầu thủ.
-Nhãn  = possession có dẫn đến cú sút hay không. Đặc trưng chỉ dùng các sự kiện
-        **trước cú sút đầu tiên** (``iter_possessions`` đã cắt theo ``first_shot_index``)
-        nên không rò rỉ nhãn.
+Nhãn  = possession có dẫn đến cú sút hay không. Đặc trưng chỉ dùng các sự kiện có
+        ``index < cut_index`` (cắt đối xứng: bỏ cú sút và các hành động thất bại ở cuối,
+        xem ``preprocess.label_target``) nên không rò rỉ nhãn.
 
 Mỗi ``Data`` gồm: ``x [n, F_node]``, ``edge_index [2, E]``, ``edge_attr [E, F_edge]``,
 ``y [1]`` (float), ``u [1, F_graph]`` và các thuộc tính truy ngược ``player_ids``
@@ -14,7 +14,8 @@ Mỗi ``Data`` gồm: ``x [n, F_node]``, ``edge_index [2, E]``, ``edge_attr [E, 
 ``team`` (str), ``split`` (str) – dùng khi tính Hybrid Centrality.
 
 Chuẩn hoá z-score KHÔNG làm ở đây (bước 7 fit mean/std trên train và lưu vào checkpoint).
-Lưu ý: ``edge_attr[:, 0]`` (``count``) luôn dương, dùng làm ``edge_weight`` cho GCN.
+Lưu ý: ``edge_attr[:, 0]`` (``count``) là tỉ trọng số đường chuyền của cạnh, luôn dương. GCN của bước 07
+KHÔNG dùng đặc trưng cạnh (kể cả làm ``edge_weight``); chỉ GAT dùng.
 """
 from __future__ import annotations
 

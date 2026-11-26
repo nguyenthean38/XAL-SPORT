@@ -207,3 +207,51 @@ def test_rebase_shifts_evenly_and_keeps_order():
     s = player_match_scores(out)
     assert s.loc[s.player_id == 1, "shap_raw"].iloc[0] == pytest.approx(out.phi[[0, 3]].sum())
     assert s.loc[s.player_id == 1, "shap_n_poss"].iloc[0] == 2
+
+
+# --------------------------------------------------------------------------- #
+# Chỉ số tương tác Shapley giữa hai người chơi
+# --------------------------------------------------------------------------- #
+def _game(n, fn):
+    """Bảng v [2^n] từ hàm fn(tập người chơi có mặt)."""
+    return np.array([fn({i for i in range(n) if code >> i & 1}) for code in range(1 << n)], dtype=float)
+
+
+def test_interaction_zero_for_additive_game():
+    from xai_football.explain.shapley import interaction_from_values
+    w = [0.1, 0.3, 0.05, 0.2]
+    v = _game(4, lambda S: 0.07 + sum(w[i] for i in S))
+    assert np.allclose(interaction_from_values(v), 0.0, atol=1e-12)
+
+
+def test_interaction_pure_pair_synergy():
+    from xai_football.explain.shapley import interaction_from_values
+    v = _game(3, lambda S: 1.0 if {0, 1} <= S else 0.0)     # chỉ có giá trị khi cả 0 và 1 cùng có mặt
+    inter = interaction_from_values(v)
+    assert np.isclose(inter[0, 1], 1.0) and np.isclose(inter[1, 0], 1.0)
+    assert np.isclose(inter[0, 2], 0.0) and np.isclose(inter[1, 2], 0.0)
+    assert np.allclose(np.diag(inter), 0.0)
+
+
+def test_interaction_negative_for_substitutes():
+    from xai_football.explain.shapley import interaction_from_values
+    v = _game(2, lambda S: 1.0 if S else 0.0)               # một trong hai người là đủ
+    assert np.isclose(interaction_from_values(v)[0, 1], -1.0)
+
+
+def test_interaction_two_additive_game_recovers_shapley():
+    """Trò chơi chỉ có hiệu ứng đơn và hiệu ứng cặp: φ_i = a_i + ½·Σ_j I_ij và I_ij = b_ij."""
+    from xai_football.explain.shapley import interaction_from_values, shapley_from_values
+    rng = np.random.default_rng(0)
+    n = 5
+    a = rng.normal(size=n)
+    b = np.triu(rng.normal(size=(n, n)), 1)
+    v = _game(n, lambda S: sum(a[i] for i in S) + sum(b[i, j] for i in S for j in S if i < j))
+    inter = interaction_from_values(v)
+    assert np.allclose(inter, b + b.T, atol=1e-10)
+    assert np.allclose(shapley_from_values(v), a + 0.5 * inter.sum(1), atol=1e-10)
+
+
+def test_interaction_single_player():
+    from xai_football.explain.shapley import interaction_from_values
+    assert interaction_from_values(np.array([0.1, 0.4])).shape == (1, 1)
