@@ -318,6 +318,10 @@ class Results:
         self.xb_scores, self.xb_info, self.xb_stab_info = js(xb / "scores_info.json"), js(xb / "report_info.json"), js(xb / "stability_info.json")
         self.iv_disc = read_csv(iv / "discrimination.csv"); self.iv_ind = read_csv(iv / "independence.csv")
         self.iv_fc = read_csv(iv / "forecast.csv"); self.iv_info = js(iv / "info.json")
+        xc = self.out_t / "extra_comparators" if self.out_t else o / "_"
+        self.xc_pl, self.xc_rb = read_csv(xc / "player_level.csv"), read_csv(xc / "restricted_benchmark.csv")
+        self.xc_same, self.xc_info = read_csv(xc / "gstarx_same_value_function.csv"), js(xc / "info.json")
+        self.xb_seeds = {k: read_csv(self.out_t / f"explainer_benchmark_seed{k}" / "benchmark.csv") for k in (43, 44)} if self.out_t else {}
 
     @staticmethod
     def row(df, col):
@@ -429,7 +433,7 @@ RELATED_WORK = [
     ["Cefis, Metulini & Carpita (2026)", "Serie A 2022/23, 8.421 pha dứt điểm (WhoScored, Understat)",
      "XGBoost dự đoán khả năng ghi bàn của pha bóng; không dựng đồ thị cho mô hình, mạng chuyền bóng chỉ dùng để chọn nhóm",
      "Shapley giới hạn (PRSV): chỉ xét các nhóm tương thích với nhóm đã quan sát; hàm giá trị là dự đoán của XGBoost",
-     "Gần đề tài nhất. Khác: mô hình bảng thay cho GNN; chỉ xét pha có sút; không duyệt mọi nhóm con; kiểm chứng bằng "
+     "Gần đề tài nhất về cách chia công. Bài ghi “global efficiency no longer holds in general”, tức các phần không còn chắc cộng đủ. Khác: mô hình bảng thay cho GNN; chỉ xét pha có sút; không duyệt mọi nhóm con; kiểm chứng bằng "
      "Spearman với xGChain (0,38 và 0,42, trang 15) và bootstrap cho sai số ước lượng; không có phép thử xoá, không so với phương pháp giải thích khác"],
     ["Dick, Tavakol & Brefeld (2021)", "Tracking của DFL, Bundesliga 2017/18, 54 trận",
      "Mạng đồ thị hồi quy: đỉnh là 22 cầu thủ và bóng, mỗi bước thời gian một đồ thị nên giữ được trình tự; dự đoán pha bóng có thành công không",
@@ -447,6 +451,20 @@ RELATED_WORK = [
      "GCN, GAT, Graph Transformer; mỗi sự kiện một đồ thị kèm các sự kiện liền trước; dự đoán ΔxT",
      "Chia ΔxT dự đoán theo độ lớn vector nhúng của từng đỉnh",
      "Cùng loại dữ liệu sự kiện. Khác: phép chia là quy ước, không có cơ sở tiên đề và không kiểm chứng bằng xoá cầu thủ"],
+    ["Arcara, Baiocchi & Petrilli (2025), SoccerAI (trang dự án của ĐH Bologna, chưa bình duyệt)", "Tracking và sự kiện World Cup 2022 (PFF), 64 trận",
+     "GNN (GCN, GATv2, GINE, GPS…) kết hợp mạng hồi quy trên chuỗi khung hình; đồ thị hai phía giữa cầu thủ hai đội; dự đoán có dẫn đến cú sút không",
+     "GNNExplainer, mục tiêu ghi là “quantify each player's contribution”",
+     "Gần nhất về bài toán và mô hình. Trên trang, phần giải thích chỉ có hình minh hoạ, không có độ đo nào chấm lời giải thích; không dùng Shapley; cần tracking"],
+    ["Zúñiga-Leyton, Cornejo, Díaz et al. (2026), Scientific Reports 16:19808", "7 trận của Argentina ở World Cup 2022",
+     "Không có mô hình học máy; mạng đường chuyền thành công của cả trận kết hợp điểm cá nhân",
+     "Bốn độ đo dựa trên giá trị Shapley; giá trị của nhóm do tác giả định nghĩa từ đường chuyền và điểm cá nhân",
+     "Shapley trên mạng chuyền bóng nhưng ở mức trận và không giải thích mô hình nào; không có phép thử xoá"],
+    ["Schmid, Schöpf & Kolbinger (2025), Int. J. Computer Science in Sport 24(1)", "Tracking NBA (bóng rổ)",
+     "GNN có chú ý, dự đoán chất lượng cú ném", "GNNExplainer cho độ quan trọng của đặc trưng đỉnh",
+     "Bóng rổ; không chia công cho cầu thủ; không chấm lời giải thích bằng độ đo"],
+    ["Zhang, Liu, Shah & Sun (2022), GStarX", "Bộ dữ liệu chuẩn về đồ thị (không phải bóng đá)", "GNN bất kỳ",
+     "Giá trị HN (có xét cấu trúc đồ thị) thay cho Shapley: “the Shapley value is a non-ideal choice for graph data because it is by definition not structure-aware”",
+     "Phản biện trực tiếp việc dùng Shapley cho đồ thị; đồ án cài lại để so (mục 5.14)"],
     ["Duval & Malliaros (2021), GraphSVX; Yuan et al. (2021), SubgraphX; Akkas & Azad (2024), GNNShap",
      "Bộ dữ liệu chuẩn về đồ thị (không phải bóng đá)", "GNN bất kỳ",
      "Shapley của đỉnh, cạnh hoặc đồ thị con, tính XẤP XỈ (lấy mẫu nhóm con, tìm kiếm cây Monte Carlo)",
@@ -459,7 +477,7 @@ def section_related_work(D, heading: str | None = "2.5. Các công bố gần v�
     if heading:
         D.h(heading, 2)
     D.p(f"{who} tra cứu các công bố quốc tế theo ba nhóm: (i) GNN trên dữ liệu bóng đá, (ii) giá trị Shapley để đánh giá cầu thủ bóng "
-        "đá, (iii) giá trị Shapley để giải thích GNN nói chung. Bảng dưới chỉ ghi những bài đã đọc được nội dung (tra ngày 30/11/2026), "
+        "đá, (iii) giá trị Shapley để giải thích GNN nói chung. Bảng dưới chỉ ghi những bài đã đọc được nội dung (tra nhiều lượt trong các ngày 30/11 và 01/12/2026), "
         "và ghi theo đúng điều bài báo viết; riêng hai bài của Hiller chỉ đọc được phần tóm tắt và phần mô tả lại trong Cefis et al. (2026).")
     D.table("Các công bố gần với đề tài nhất và điểm khác của đồ án",
             ["Công bố", "Dữ liệu", "Mô hình và cách dựng đồ thị", "Ghi công cho cầu thủ", "Khác với đồ án"],
@@ -469,15 +487,20 @@ def section_related_work(D, heading: str | None = "2.5. Các công bố gần v�
                              "–"]],
             [1.25, 1.15, 1.6, 1.45, 1.55], aligns=["left"] * 5, size=8.5, bold_rows=[len(RELATED_WORK)])
     D.p("Từng thành phần của đồ án đều đã có trong tài liệu: GNN trên dữ liệu bóng đá (TacticAI, Bekkers & Sahasrabudhe, GoalNet), "
-        "giá trị Shapley cho cầu thủ bóng đá (Hiller; Cefis et al.), và giá trị Shapley để giải thích GNN (GraphSVX, SubgraphX, "
+        "giá trị Shapley cho cầu thủ bóng đá (Hiller; Cefis et al.; Zúñiga-Leyton et al.), GNNExplainer cho GNN trong thể thao (SoccerAI, Schmid et al.), và giá trị Shapley để giải thích GNN (GraphSVX, SubgraphX, "
         f"GNNShap). Trong các bài {who.lower()} tìm và đọc được, **chưa có bài nào kết hợp cả ba điều sau**: mô hình là GNN trên đồ thị "
         "chuyền bóng của từng pha bóng; hàm giá trị của trò chơi hợp tác là chính dự đoán của GNN đó (tức Shapley được dùng để giải "
         "thích mô hình); và giá trị Shapley được tính chính xác cho mọi cầu thủ tham gia, kèm kiểm chứng bằng phép thử xoá, độ ổn "
         "định và giải đấu ngoài. Bài gần nhất là Cefis et al. (2026): cùng ý tưởng chia công của một pha dứt điểm bằng Shapley với "
         "hàm giá trị lấy từ một mô hình học máy, nhưng mô hình là XGBoost trên đặc trưng bảng, và các nhóm con được giới hạn theo "
         "mạng chuyền bóng thay vì duyệt hết. Đây là nhận định trong phạm vi tra cứu được, không phải khẳng định rằng chưa ai làm; "
-        "hai bài năm 2025 và 2026 (một bài dùng GAT trên mạng chuyền bóng để dự đoán kết quả trận, một bài đề xuất bốn độ đo "
-        "dựa trên Shapley trên mạng chuyền bóng cả trận) chỉ đọc được phần tóm tắt nên không đưa vào bảng.")
+        "một bài năm 2025 dùng GAT trên mạng chuyền bóng để dự đoán kết quả trận chỉ đọc được phần tóm tắt nên không đưa vào bảng. Hai bài khác đã mở xem và thấy "
+        "không trùng: khung học tăng cường với GNN của Scientific Reports (2026, s41598-026-50061-9) chỉ báo cáo đóng góp “Shapley-like” theo vai trò trên 7 trận; bài định giá "
+        "phòng ngự bằng GNN (arXiv:2512.10355) chia công theo quy tắc, không dùng Shapley. Ngoài bóng đá, MVP-Shapley (Sun et al., 2025, arXiv:2506.04602) dùng mô hình thắng – thua đã học làm "
+        "hàm giá trị Shapley cho bóng rổ; mô hình trên đặc trưng thống kê, không phải GNN.")
+    D.p(f"**Nếu đã có bài làm thì chứng minh thế nào.** Không so được số trực tiếp với các công bố trên vì khác dữ liệu, khác nhãn và khác mục đích. {who} chứng minh bằng hai cách: "
+        "(i) đặt phương pháp giải thích mà họ dùng (GNNExplainer, và ý tưởng giới hạn nhóm của Cefis et al., cùng GStarX) lên **cùng một GNN và cùng dữ liệu** rồi chấm bằng cùng độ đo "
+        "(mục 5.14); (ii) chỉ ra tính chất mà họ không có: với Cefis et al. là tính cộng đủ.")
 
 
 def section_shapley_method(D, R):
@@ -1327,7 +1350,7 @@ def section_purpose(D, R, heading="1.1. Mục đích, tuyên bố và độ đo"
         "người tham gia pha bóng đó. Dự đoán chỉ là bước giữa: nó cho con số để chia. Lời giải thích là phép chia, và được dùng vào ba việc: cộng qua "
         "các pha bóng thành điểm cầu thủ theo trận và theo giải để xếp hạng; xem trong một pha bóng ai quan trọng; tìm cặp cầu thủ bổ trợ hay thay thế nhau.")
     D.p(f"**Tuyên bố.** Đóng góp nằm ở **phương pháp giải thích**, không ở mô hình dự đoán: trên cùng một GNN, giá trị Shapley chính xác của cầu thủ cho lời "
-        "giải thích **trung thành với mô hình hơn và ổn định hơn GNNExplainer**. Theo phân loại của Amara et al. (2022, mục 4.1), đây là lời giải thích hướng "
+        "giải thích **trung thành với mô hình hơn GNNExplainer, và ổn định hơn GNNExplainer khi chạy lại và khi đầu vào bị nhiễu**. Theo phân loại của Amara et al. (2022, mục 4.1), đây là lời giải thích hướng "
         "mô hình (“model focus”: “they are interested in the GNN model behavior and try to explain the logic behind the model”), nên fidelity được đo so với "
         "đầu ra của mô hình, không so với nhãn. "
         f"{who} không tuyên bố kiến trúc mới, không tuyên bố dự đoán tốt hơn (GAT {f3(agg.auc_roc)}, VAEP-lite {f3(vaep.auc_roc)} AUC-ROC), và không tuyên bố "
@@ -1348,11 +1371,13 @@ def section_purpose(D, R, heading="1.1. Mục đích, tuyên bố và độ đo"
     st = lambda kind, m: f3(B.st.loc[(kind, "spearman", m)]["mean"])
     rows.append(["Lặp lại khi khởi tạo lại (↑)"] + [st("restart", c) for c in cols[:4]] + ["–", "–"])
     rows.append(["Ổn định khi nhiễu đầu vào (↑)"] + [st("noise", c) for c in cols[:4]] + ["–", "–"])
-    rows.append(["Ổn định giữa hai nửa số trận (↑)", f3(me.stability), f3(gx.stability), "–", "–", "–", "–"])
+    pl = R.xc_pl.set_index("column") if R.xc_pl is not None else None
+    ps = lambda c: f3(pl.stability[c]) if pl is not None else "–"
+    rows.append(["Ổn định giữa hai nửa số trận (↑)", f3(me.stability), f3(gx.stability), ps("gnnexplainer_n"), ps("ig"), "–", "–"])
     rows.append(["Tổng điểm / (dự đoán − mức nền)", pct(me.sum_ratio), "không có", "không có", pct(B.scores["ig_sum_ratio"]), "–", "–"])
     n = int(B.g("deletion_auc", "shapley").n)
     D.table(f"Kết quả chính: so sánh các phương pháp giải thích trên cùng một GAT, World Cup 2022 ({n:,} pha bóng từ 3 cầu thủ, 64 trận chưa từng thấy). ↓ thấp là "
-            "tốt, ↑ cao là tốt. Hai cột cuối là mốc tính chính xác: kỳ vọng của thứ tự ngẫu nhiên và thứ tự tốt nhất có thể. Dòng ổn định hai nửa lấy từ bảng hồ sơ; "
+            "tốt, ↑ cao là tốt. Hai cột cuối là mốc tính chính xác: kỳ vọng của thứ tự ngẫu nhiên và thứ tự tốt nhất có thể. Dòng ổn định hai nửa: điểm cầu thủ ở các trận lẻ và trận chẵn; "
             "hai dòng lặp lại và nhiễu đo trên mẫu pha bóng", ["Độ đo", "Shapley", "GNNExplainer (cạnh)", "GNNExplainer (đỉnh)", "Integrated Gradients", "Ngẫu nhiên", "Tốt nhất"],
             rows, [2.3, 0.75, 0.95, 0.95, 0.9, 0.75, 0.7], size=9)
     r, rn = B.g("deletion_auc", "gnnexplainer"), B.g("deletion_auc", "gnnexplainer_n")
@@ -1380,6 +1405,16 @@ def section_purpose(D, R, heading="1.1. Mục đích, tuyên bố và độ đo"
     D.bullet(f"Tương quan với xG + xA ngang GNNExplainer ({f3(me.rho_xg_xa)} so với {f3(gx.rho_xg_xa)}, {fpp(gx.d_xg_xa_p)}); phân biệt người triển khai bóng thì "
              f"GNNExplainer tốt hơn ({f3(gx.rho_buildup_nf)} so với {f3(me.rho_buildup_nf)}, {fpp(gx.d_buildup_p)}); dự báo xG + xA ở các trận sau thì ngang nhau "
              f"({f3(fx.loc['shap'].rho)} và {f3(fx.loc['xai_raw'].rho)}).")
+    if pl is not None:
+        gn, ig_ = pl.loc["gnnexplainer_n"], pl.loc["ig"]
+        D.bullet(f"Ổn định giữa hai nửa số trận: Shapley hơn GNNExplainer quy từ cạnh ({f3(me.stability)} so với {f3(gx.stability)}) nhưng **chưa hơn có ý nghĩa** bản mặt nạ đỉnh "
+                 f"({f3(gn.stability)}; hiệu {gn.d_stability:+.3f}, CI 95% {ci(gn.d_stability_ci_low, gn.d_stability_ci_high)}), và Integrated Gradients cao hơn một chút ({f3(ig_.stability)}). "
+                 f"Bản mặt nạ đỉnh còn phân biệt người triển khai bóng tốt hơn nữa ({f3(gn.rho_buildup_nf)} so với {f3(me.rho_buildup_nf)}, {fpp(gn.d_buildup_p)}).")
+    if R.xc_rb is not None:
+        rb = R.xc_rb.set_index(["mode", "target", "metric", "method"])["mean"]
+        D.bullet(f"Khi chấm bằng cách xoá hẳn, GStarX (tính trên chính cách xoá đó) hơn Shapley của đồ án ({f3(rb[('remove', 'pred', 'deletion_auc', 'gstarx')])} so với "
+                 f"{f3(rb[('remove', 'pred', 'deletion_auc', 'shapley')])}); nếu Shapley cũng tính trên cách xoá hẳn thì Shapley hơn "
+                 f"({f3(rb[('remove', 'pred', 'deletion_auc', 'shapley_remove')])}).")
     D.bullet("Các độ đo trung thành chứng minh lời giải thích đúng với **mô hình**, không chứng minh đúng với **bóng đá**.")
 
 
@@ -1461,8 +1496,80 @@ def section_benchmark(D, R, heading="5.14. So sánh các phương pháp giải t
     D.p(f"**Chi phí.** Trên 9.293 pha bóng: Shapley {sc['seconds']['shapley_coalitions_mean']:.0f} giây (chạy mô hình trên mọi nhóm con), GNNExplainer mặt nạ đỉnh "
         f"{sc['seconds']['gnnexplainer_n']:.0f} giây, Integrated Gradients {sc['seconds']['ig']:.0f} giây (cài đặt từng đồ thị một), đều trên CPU. Shapley tính chính xác được vì n ≤ 11; với đồ "
         "thị lớn hơn thì không.")
-    D.p("**Giới hạn.** (i) Cả hai cách bỏ cầu thủ đều tạo ra đầu vào mô hình chưa từng gặp khi huấn luyện (Hooker et al., 2019). (ii) Điểm cầu thủ cả giải của GNNExplainer mặt nạ đỉnh "
-        "chưa được tính; bảng hồ sơ ở mục 5.9 vẫn dùng bản quy từ cạnh. (iii) Chỉ so trên một mô hình (GAT seed 42).")
+    section_benchmark_extra(D, R, B, who)
+    D.p("**Giới hạn.** (i) Cả hai cách bỏ cầu thủ đều tạo ra đầu vào mô hình chưa từng gặp khi huấn luyện (Hooker et al., 2019). (ii) Ba mô hình được so đều là GAT cùng kiến trúc, "
+        "khác lần huấn luyện. (iii) Shapley giới hạn là lấy ý tưởng của Cefis et al. đặt lên GNN của đồ án, không phải tái lập bài báo. (iv) Điểm GNNExplainer mặt nạ đỉnh của cầu thủ "
+        "giải thích lớp được dự đoán, kể cả lớp \"không sút\".")
+
+
+def section_benchmark_extra(D, R, B, who):
+    """Ba phần bổ sung: mô hình seed khác, đối chứng có xét cấu trúc (Cefis, GStarX), điểm cầu thủ của GNNExplainer đỉnh và IG."""
+    seeds = {42: R.xb, **{k: v for k, v in R.xb_seeds.items() if v is not None}}
+    if len(seeds) > 1:
+        rows, win, lose, tot = [], 0, 0, 0
+        for sd, t in seeds.items():
+            q = t[(t.subset == XB_ALL) & (t.target == "pred")].set_index(["mode", "metric", "method"])
+            for mode, ml in (("mean", "thay trung bình"), ("remove", "xoá hẳn")):
+                g = lambda m, met="deletion_auc": q.loc[(mode, met, m)]
+                rn = g("gnnexplainer_n")
+                rows.append([f"{sd}", ml] + [f3(g(m)["mean"]) for m in ("shapley", "ig", "gnnexplainer_n", "gnnexplainer", "random", "best")]
+                            + [f"{-rn.diff_ref_minus:+.3f} {ci(-rn.diff_ci_high, -rn.diff_ci_low)}"])
+            for (mode, met, m) in [(a, b, c) for a in ("mean", "remove") for b in ("deletion_auc", "insertion_auc") for c in GX_ALL]:
+                r = q.loc[(mode, met, m)]
+                sg = -1 if met == "deletion_auc" else 1
+                lo, hi = sorted((sg * r.diff_ci_low, sg * r.diff_ci_high))
+                tot += 1; win += lo > 0; lose += hi < 0
+        D.table("Lặp lại trên các mô hình GAT huấn luyện với seed khác (đích: lớp được dự đoán, Deletion AUC, thấp là tốt). GNNExplainer mặt nạ đỉnh được dò lại siêu tham số riêng cho "
+                "từng mô hình. Cột cuối: GNNExplainer mặt nạ đỉnh trừ Shapley, CI 95%",
+                ["Seed", "Cách bỏ", "Shapley", "IG", "GNNExp. đỉnh", "GNNExp. cạnh", "Ngẫu nhiên", "Tốt nhất", "Đỉnh − Shapley, CI 95%"], rows,
+                [0.45, 1.05, 0.65, 0.55, 0.75, 0.75, 0.75, 0.65, 1.5], size=8.5)
+        D.p(f"**Kết luận có phụ thuộc lần huấn luyện không.** Trên {len(seeds)} mô hình, trong {tot} so sánh với bốn biến thể GNNExplainer (2 độ đo × 2 cách bỏ, mọi pha bóng), Shapley hơn có ý nghĩa ở "
+            f"{win} và kém có ý nghĩa ở {lose}.")
+    if R.xc_rb is not None and R.xc_info is not None:
+        rb, inf = R.xc_rb.set_index(["mode", "target", "metric", "method"]), R.xc_info["restricted"]
+        NM = {"shapley": "Shapley đầy đủ (đồ án; tính trên \"thay trung bình\")", "restricted": "Shapley giới hạn theo mạng chuyền (ý tưởng Cefis et al.)",
+              "gstarx_mean": "Giá trị HN, tính trên \"thay trung bình\"", "shapley_remove": "Shapley đầy đủ, tính trên \"xoá hẳn\"",
+              "gstarx": "GStarX (giá trị HN, tính trên \"xoá hẳn\" như bài)"}
+        rows = []
+        for m, nm in NM.items():
+            row = [nm]
+            for mode in ("mean", "remove"):
+                for met in ("deletion_auc", "insertion_auc"):
+                    row.append(f3(rb.loc[(mode, "pred", met, m)]["mean"]))
+            r = rb.loc[("mean", "pred", "deletion_auc", m)]
+            rows.append(row + ["–" if m == "shapley" else f"{-r.diff_ref_minus:+.4f} {ci(-r.diff_ci_high, -r.diff_ci_low, 4)}"])
+        D.table("Đối chứng có xét cấu trúc đồ thị, cùng GNN và cùng pha bóng. Cột cuối: Deletion AUC (thay trung bình) trừ của Shapley đầy đủ, CI 95%; dương là Shapley đầy đủ tốt hơn",
+                ["Phương pháp", "Deletion ↓, thay TB", "Insertion ↑, thay TB", "Deletion ↓, xoá hẳn", "Insertion ↑, xoá hẳn", "Trừ Shapley, CI 95%"], rows,
+                [2.5, 0.85, 0.85, 0.85, 0.85, 1.5], size=8.5, bold_rows=[0])
+        D.p(f"**So với ý tưởng của Cefis et al. (2026).** Chỉ xét các nhóm nối với nhau bằng đường chuyền (trung bình {pct(inf['mean_share_admissible'])} số nhóm) cho Deletion AUC gần như bằng Shapley đầy đủ "
+            f"({rb.loc[('mean', 'pred', 'deletion_auc', 'restricted')]['mean']:.4f} so với {rb.loc[('mean', 'pred', 'deletion_auc', 'shapley')]['mean']:.4f}); duyệt hết nhóm con **không** làm lời giải thích "
+            f"trung thành hơn một cách đáng kể. Khác biệt nằm ở tính cộng đủ: với pha bóng từ 3 cầu thủ, bản giới hạn chỉ cộng đúng ở {pct(inf['share_exact_restricted_ge3'])} số pha, sai lệch trung bình mỗi pha "
+            f"{f3(inf['mean_abs_gap_restricted'])} trên mức chênh trung bình {f3(inf['mean_abs_delta'])}; Shapley đầy đủ cộng đúng ở mọi pha (sai lệch lớn nhất {inf['max_gap_shapley']:.0e}). Điều này khớp với câu của "
+            "bài: “global efficiency no longer holds in general”.")
+        sm = R.xc_same.set_index(["mode", "target", "metric", "method"]) if R.xc_same is not None else None
+        x = sm.loc[("remove", "pred", "deletion_auc", "gstarx")] if sm is not None else None
+        hm = rb.loc[("mean", "pred", "deletion_auc", "gstarx_mean")]
+        D.p("**So với GStarX (2022).** Bài này cho rằng Shapley không phù hợp với đồ thị vì không xét cấu trúc. Khi hai phương pháp tính trên **cùng một hàm giá trị** thì Shapley trung thành hơn ở cả hai cách bỏ: "
+            f"trên \"thay trung bình\" {f3(rb.loc[('mean', 'pred', 'deletion_auc', 'shapley')]['mean'])} so với {f3(hm['mean'])} (hiệu {-hm.diff_ref_minus:+.3f}, CI 95% {ci(-hm.diff_ci_high, -hm.diff_ci_low)})"
+            + (f"; trên \"xoá hẳn\" {f3(rb.loc[('remove', 'pred', 'deletion_auc', 'shapley_remove')]['mean'])} so với {f3(x['mean'])} (hiệu {-x.diff_ref_minus:+.3f}, CI 95% "
+               f"{ci(-x.diff_ci_high, -x.diff_ci_low)})" if x is not None else "")
+            + f". Nhưng Shapley của đồ án, tính trên \"thay trung bình\", **thua** GStarX khi chấm bằng cách xoá hẳn ({f3(rb.loc[('remove', 'pred', 'deletion_auc', 'shapley')]['mean'])} so với "
+            f"{f3(rb.loc[('remove', 'pred', 'deletion_auc', 'gstarx')]['mean'])}). Đồ thị pha bóng chỉ có khoảng năm đỉnh nên cấu trúc ít vai trò hơn ở các bộ dữ liệu trong bài đó; {who.lower()} không kết luận cho đồ thị lớn.")
+    if R.xc_pl is not None:
+        rows = []
+        for r in R.xc_pl.itertuples():
+            d = lambda a, lo, hi: "–" if r.column == "shap" else f"{a:+.3f} {ci(lo, hi, 2)}"
+            rows.append([r.name, f3(r.rho_xg_xa), f3(r.rho_buildup_nf), f3(r.stability), d(r.d_stability, r.d_stability_ci_low, r.d_stability_ci_high), f3(r.discrimination),
+                         f3(r.forecast_xg_xa)])
+        D.table("Điểm cầu thủ cả giải của các phương pháp giải thích, World Cup 2022: Spearman với xG + xA, Spearman với xGBuildup trong nhóm xG + xA = 0, độ ổn định hai nửa số trận, hiệu ổn định (Shapley "
+                "trừ phương pháp, CI 95%), độ phân biệt, dự báo xG + xA nửa sau",
+                ["Phương pháp", "ρ xG + xA", "ρ triển khai", "Ổn định", "Δ ổn định, CI 95%", "Phân biệt", "Dự báo"], rows, [2.2, 0.7, 0.75, 0.65, 1.35, 0.7, 0.65], size=9, bold_rows=[0])
+        g = R.xc_pl.set_index("column")
+        a, b = g.loc["gnnexplainer_n"], g.loc["ig"]
+        D.p(f"Ở mức điểm cầu thủ, lợi thế của Shapley so với GNNExplainer mặt nạ đỉnh **hẹp hơn** so với bản quy từ cạnh: độ ổn định {f3(g.stability['shap'])} so với {f3(a.stability)} chưa khác biệt có ý nghĩa "
+            f"({fpp(a.d_stability_p)}); độ phân biệt cao hơn ({f3(g.discrimination['shap'])} so với {f3(a.discrimination)}, CI 95% của hiệu {ci(a.d_discrimination_ci_low, a.d_discrimination_ci_high)}); tương quan với xG + xA và dự báo "
+            f"ngang nhau; phân biệt người triển khai bóng thì **kém rõ** ({f3(g.rho_buildup_nf['shap'])} so với {f3(a.rho_buildup_nf)}, {fpp(a.d_buildup_p)}). Integrated Gradients ngang hoặc nhỉnh hơn Shapley ở hầu hết các cột "
+            f"(ổn định {f3(b.stability)}, phân biệt {f3(b.discrimination)}), không khác biệt có ý nghĩa. Lợi thế rõ của Shapley vì vậy nằm ở độ trung thành với mô hình, không nằm ở điểm cầu thủ cả giải.")
 
 
 # =============================================================================
@@ -1573,7 +1680,7 @@ def source_rows(R) -> list[list[str]] | None:
          "Doshi-Velez & Kim (2017), mục 3 và mục 5; Davis et al. (2024), trang 7002; Amara et al. (2022), mục 4.1",
          "“The claim of the research should match the type of the evaluation.”; “critically think about the end objective of their indicators and explicitly "
          "state and discuss their added benefit over existing ones”; “The choice of explanation focus determines the explanation objective and evaluation.”",
-         "Mục đích: chia xác suất cho cầu thủ. Tuyên bố: giải thích trung thành và ổn định hơn GNNExplainer. Độ đo chính: Deletion / Insertion AUC mức cầu thủ"],
+         "Mục đích: chia xác suất cho cầu thủ. Tuyên bố: giải thích trung thành với mô hình hơn GNNExplainer, ổn định hơn khi chạy lại và khi nhiễu. Độ đo chính: Deletion / Insertion AUC mức cầu thủ"],
         ["Lời giải thích phải được đánh giá bằng số, không chỉ bằng ví dụ",
          "Nauta et al. (2023), tóm tắt, mục 1, mục 3.3",
          "“1 in 3 papers evaluate exclusively with anecdotal evidence”; “relying on such anecdotal evidence alone is insufficient”; Correctness: “Describes how "
@@ -1588,6 +1695,16 @@ def source_rows(R) -> list[list[str]] | None:
          "Sundararajan, Taly & Yan (2017), mục 3, Mệnh đề 1",
          "“Integrated gradients satisfy an axiom called completeness that the attributions add up to the difference between the output of F at the input x and the baseline x′.”",
          f"IG cộng thành {pct(B.scores['ig_sum_ratio']) if B.ok else '–'}; Deletion AUC {b3('deletion_auc', 'ig')} so với Shapley {b3('deletion_auc', 'shapley')}"],
+        ["Giới hạn nhóm cầu thủ theo mạng chuyền bóng thì mất tính cộng đủ",
+         "Cefis, Metulini & Carpita (2026), mục 2",
+         "“In this case, while global efficiency no longer holds in general, symmetry and marginality are preserved within the restricted support”",
+         (f"Bản giới hạn cộng đúng ở {pct(R.xc_info['restricted']['share_exact_restricted_ge3'])} pha bóng từ 3 cầu thủ; Shapley đầy đủ: mọi pha" if R.xc_info else "–")],
+        ["Có ý kiến cho rằng Shapley không phù hợp với đồ thị; phải so với phương pháp có xét cấu trúc",
+         "Zhang, Liu, Shah & Sun (2022), GStarX, tóm tắt và mục 4.1",
+         "“We claim that the Shapley value is a non-ideal choice for graph data because it is by definition not structure-aware.”",
+         (lambda rb: f"Cùng hàm giá trị, Deletion AUC: Shapley {f3(rb[('mean', 'pred', 'deletion_auc', 'shapley')])} và HN {f3(rb[('mean', 'pred', 'deletion_auc', 'gstarx_mean')])}; "
+          f"trên xoá hẳn {f3(rb[('remove', 'pred', 'deletion_auc', 'shapley_remove')])} và {f3(rb[('remove', 'pred', 'deletion_auc', 'gstarx')])}")(
+             R.xc_rb.set_index(["mode", "target", "metric", "method"])["mean"]) if R.xc_rb is not None else "–"],
         ["Tương quan cao với chỉ số đã có không phải mục tiêu của một chỉ số mới",
          "Davis et al. (2024), mục 5.1, trang 6992; trang 7002",
          "“Arguably, an evaluation that strives for high correlations with existing indicators misses the point: the goal is to design indicators that provide insights that "
@@ -2314,14 +2431,14 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
         "(5) xét theo mục đích chia công, trên cùng một GNN và 64 trận World Cup chưa từng thấy, Shapley trung thành với mô hình hơn mọi biến thể GNNExplainer đã thử "
         + (f"(Deletion AUC {f3(B_.g('deletion_auc', 'shapley')['mean'])} so với {f3(B_.g('deletion_auc', 'gnnexplainer')['mean'])} khi quy từ cạnh và "
            f"{f3(B_.g('deletion_auc', 'gnnexplainer_n')['mean'])} khi dùng mặt nạ đỉnh, thấp là tốt; mục 5.14) " if B_.ok else "")
-        + "và ổn định hơn; lợi thế đó không nằm ở tương quan với xG + xA (TreeSHAP trên VAEP-lite và điểm \"một mình\" đạt ngang hoặc hơn), không nằm ở mức cạnh "
+        + "và ổn định hơn khi chạy lại và khi đầu vào bị nhiễu; kết quả giữ trên ba mô hình khác seed; lợi thế đó không nằm ở tương quan với xG + xA (TreeSHAP trên VAEP-lite và điểm \"một mình\" đạt ngang hoặc hơn), không nằm ở mức cạnh "
         "(GNNExplainer có fidelity+ cao hơn), và Integrated Gradients bám rất sát; điểm cầu thủ thu được có độ phân biệt cao hơn xG + xA và GNNExplainer, mang thông "
         "tin không suy ra được từ các chỉ số đã có, nhưng không dự báo thành tích sau đó tốt hơn GNNExplainer (mục 5.15); "
         "(6) phát hiện và khắc phục rò rỉ nhãn qua cách cắt possession và lỗi hàm mục tiêu khi giải thích theo lô; "
         "(7) đồ thị gộp làm mất trạng thái cuối của chuỗi, đó là lý do GAT dự đoán kém VAEP-lite, nhưng giữ lại nó thì điểm "
         "dồn về người giữ bóng cuối và điểm cầu thủ kém đi, còn việc gộp cạnh hay mất thứ tự đường chuyền thì không ảnh hưởng đo "
         "được (mục 5.12, 5.13). Mã nguồn, "
-        "cấu hình và kiểm thử được tổ chức để tái lập toàn bộ kết quả bằng một chuỗi lệnh (scripts 01 → 23).")
+        "cấu hình và kiểm thử được tổ chức để tái lập toàn bộ kết quả bằng một chuỗi lệnh (scripts 01 → 24).")
 
     # ------------------------------------------------------------------ Tài liệu tham khảo
     D.h("Tài liệu tham khảo", 1)
@@ -2373,6 +2490,11 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
         "Nauta, M., Trienes, J., Pathak, S., et al. (2023). From Anecdotal Evidence to Quantitative Evaluation Methods: A Systematic Review on Evaluating Explainable AI. ACM Computing Surveys. doi:10.1145/3583558.",
         "Davis, J., Bransen, L., Devos, L., Jaspers, A., Meert, W., Robberechts, P., Van Haaren, J., & Van Roy, M. (2024). Methodology and evaluation in sports analytics: challenges, approaches, and lessons learned. Machine Learning, 113, 6977–7010. doi:10.1007/s10994-024-06585-0.",
         "Decroos, T., Bransen, L., Van Haaren, J., & Davis, J. (2020). VAEP: An Objective Approach to Valuing On-the-Ball Actions in Soccer (Extended Abstract). IJCAI 2020, 4696–4700. doi:10.24963/ijcai.2020/648.",
+        "Arcara, A., Baiocchi, F., & Petrilli, L. (2025). SoccerAI. University of Bologna, trang dự án: alessioarcara.github.io/SoccerAI (truy cập 01/12/2026).",
+        "Zúñiga-Leyton, E., Cornejo, L., Díaz, V., Feres, F., & Márquez, R. (2026). Evaluating player relevance in football teams through cooperative game theory. Scientific Reports, 16, 19808. doi:10.1038/s41598-026-50405-5.",
+        "Schmid, M., Schöpf, M., & Kolbinger, O. (2025). Getting NBA Shots in Context: Analysing Basketball Shots with Graph Embeddings. International Journal of Computer Science in Sport, 24(1). doi:10.2478/ijcss-2025-0005.",
+        "Zhang, S., Liu, Y., Shah, N., & Sun, Y. (2022). GStarX: Explaining Graph Neural Networks with Structure-Aware Cooperative Games. NeurIPS 2022. arXiv:2201.12380.",
+        "Sun, H., Xiong, Y., Wu, R., et al. (2025). MVP-Shapley: Feature-based Modeling for Evaluating the Most Valuable Player in Basketball. arXiv:2506.04602.",
         "Bransen, L., & Van Haaren, J. (2018). Measuring football players' on-the-ball contributions from passes during games. MLSA 2018. arXiv:1810.02252.",
     ]
     for i, r in enumerate(refs, start=1):
@@ -2396,7 +2518,10 @@ def build(cfg, cfg_t, out_path: Path, date_str: str):
                 "python -X utf8 scripts/20_graph_info_loss.py",
                 "python -X utf8 scripts/21_sequence_variant.py --stage build | train --variant V --seed S | eval | shapley --variant V | agree",
                 "python -X utf8 scripts/22_explainer_benchmark.py --stage values | tune | scores | metrics | edges | stability | report",
+                "python -X utf8 scripts/22_explainer_benchmark.py --model-seed 43 --stage values | edgemask | tune | scores | metrics | report   (và 44)",
                 "python -X utf8 scripts/23_indicator_value.py config_wc2022.yaml --source-config config.yaml",
+                "python -X utf8 scripts/24_extra_comparators.py config_wc2022.yaml --source-config config.yaml",
+                "python -X utf8 scripts/tools/verify_numbers.py   (kiểm số bằng đường tính độc lập)",
                 "python -X utf8 -m pytest tests -q"]:
         D.p(cmd, align="left", after=1, size=10)
     D.p("")

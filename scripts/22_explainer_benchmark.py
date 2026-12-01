@@ -28,7 +28,9 @@ Các phương pháp (đều cho mỗi cầu thủ của mỗi pha bóng một đ
 Khoảng tin cậy 95%: bootstrap theo trận (64 trận), hiệu ghép cặp với Shapley trên cùng lần lấy mẫu.
 
 Dùng: python -X utf8 scripts/22_explainer_benchmark.py --stage values|tune|scores|metrics|edges|stability|report
-Đầu ra: outputs/wc2022/explainer_benchmark/
+      Lặp lại trên GAT seed khác (kiểm tra kết luận có phụ thuộc lần huấn luyện không): thêm --model-seed 43 (44), giai đoạn
+      values → edgemask → tune → scores → metrics → report; GNNExplainer mặt nạ đỉnh được dò lại riêng cho từng mô hình.
+Đầu ra: outputs/wc2022/explainer_benchmark/ (seed khác: explainer_benchmark_seed43/ …)
 """
 import argparse
 import itertools
@@ -49,7 +51,7 @@ from xai_football.config import load_config, resolve, set_seed  # noqa: E402
 from xai_football.explain.benchmark import (aopc, auc, curve_bounds, fidelity_players, integrated_gradients,  # noqa: E402
                                             node_mask_batch, removal_curves, topk_players)
 from xai_football.explain.gnn_explainer import build_explainer, explain_batch  # noqa: E402
-from xai_football.explain.metrics import fidelity, random_fidelity  # noqa: E402
+from xai_football.explain.metrics import fidelity, normalise_mask, random_fidelity  # noqa: E402
 from xai_football.explain.shapley import coalition_values, shapley_from_values  # noqa: E402
 from xai_football.models.gnn import apply_norm, load_model  # noqa: E402
 
@@ -89,24 +91,54 @@ class Tables:
 
 
 # --------------------------------------------------------------------------- #
-def stage_values(C):
-    """Bảng v(S) theo cách "remove" cho cả 9.293 pha bóng (bảng "mean" đã có ở bước 18)."""
+def build_values(C, mode: str) -> float:
     vs, off, t0 = [], [0], time.time()
     for i, g in enumerate(C.graphs):
-        v = coalition_values(C.model, C.norm, g, mode="remove")
+        v = coalition_values(C.model, C.norm, g, mode=mode)
         vs.append(v); off.append(off[-1] + len(v))
-        if (i + 1) % 1000 == 0:
-            log.info("%d/%d, %.0f s", i + 1, len(C.graphs), time.time() - t0)
-    np.savez_compressed(C.dir / "v_tables_remove.npz", v=np.concatenate(vs), offsets=np.asarray(off),
+        if (i + 1) % 3000 == 0:
+            log.info("[%s] %d/%d, %.0f s", mode, i + 1, len(C.graphs), time.time() - t0)
+    np.savez_compressed(C.dir / f"v_tables_{mode}.npz", v=np.concatenate(vs), offsets=np.asarray(off),
                         match_id=[int(g.match_id) for g in C.graphs], possession=[int(g.possession) for g in C.graphs])
-    old = pd.read_parquet(C.out / "shapley" / "player_shapley_remove.parquet").drop_duplicates(PKEY).set_index(PKEY)
-    T = Tables(C.dir / "v_tables_remove.npz")
-    gap = max(abs(float(T[key_of(g)][-1]) - float(old.loc[key_of(g), "y_hat"])) for g in C.graphs)
-    gap0 = max(abs(float(T[key_of(g)][0]) - float(old.loc[key_of(g), "v_empty"])) for g in C.graphs)
-    json.dump({"max_diff_v_full_vs_step11": gap, "max_diff_v_empty_vs_step11": gap0, "seconds": time.time() - t0},
-              open(C.dir / "checks_values.json", "w"))
-    log.info("so với bước 11: v(N) lệch %.2e, v(∅) lệch %.2e", gap, gap0)
-    assert max(gap, gap0) < 1e-9
+    return time.time() - t0
+
+
+def stage_values(C):
+    """Bảng v(S) của cả 9.293 pha bóng. Seed 42: chỉ cách "remove" (bảng "mean" đã có ở bước 18). Seed khác: cả hai cách."""
+    if C.model_seed == 42:
+        sec = build_values(C, "remove")
+        old = pd.read_parquet(C.out / "shapley" / "player_shapley_remove.parquet").drop_duplicates(PKEY).set_index(PKEY)
+        T = Tables(C.dir / "v_tables_remove.npz")
+        gap = max(abs(float(T[key_of(g)][-1]) - float(old.loc[key_of(g), "y_hat"])) for g in C.graphs)
+        gap0 = max(abs(float(T[key_of(g)][0]) - float(old.loc[key_of(g), "v_empty"])) for g in C.graphs)
+        json.dump({"max_diff_v_full_vs_step11": gap, "max_diff_v_empty_vs_step11": gap0, "seconds": sec}, open(C.dir / "checks_values.json", "w"))
+        assert max(gap, gap0) < 1e-9
+        return
+    sec = {m: build_values(C, m) for m in MODES}
+    pr = pd.read_csv(C.out / "full_test" / "predictions.csv").set_index(PKEY)[f"gat_{C.model_seed}"]
+    gaps = {}
+    for m in MODES:
+        T = Tables(C.dir / f"v_tables_{m}.npz")
+        gaps[m] = max(abs(float(T[key_of(g)][-1]) - float(pr.loc[key_of(g)])) for g in C.graphs)
+    json.dump({"max_diff_v_full_vs_step18_predictions": gaps, "seconds": sec}, open(C.dir / "checks_values.json", "w"))
+    log.info("v(N) lệch so với ŷ bước 18: %s", gaps)
+    assert max(gaps.values()) < 1e-6
+
+
+def stage_edgemask(C):
+    """Seed khác 42: GNNExplainer mức cạnh trên mô hình đó, cùng siêu tham số và cùng cách chạy theo lô đã sửa của bước 08."""
+    assert C.model_seed != 42, "seed 42 dùng mask đã lưu ở bước 08"
+    info = json.load(open(C.out_s / "explanations" / "run_info_gat.json", encoding="utf-8"))
+    ex = build_explainer(C.model, epochs=info["epochs"], lr=info["lr"], edge_size=info["edge_size"])
+    t0, rows = time.time(), []
+    with torch.enable_grad():
+        for a in range(0, len(C.graphs), 1024):
+            masks, _ = explain_batch(ex, C.norm_graphs[a:a + 1024], 64, seed=C.seed + a)
+            for g, m in zip(C.graphs[a:a + 1024], masks):
+                w = normalise_mask(m).numpy()
+                rows.extend((*key_of(g), float(x)) for x in w)
+            log.info("mask cạnh %d/%d, %.0f s", min(a + 1024, len(C.graphs)), len(C.graphs), time.time() - t0)
+    pd.DataFrame(rows, columns=[*PKEY, "w_e"]).to_parquet(C.edge_path, index=False)
 
 
 def edge_to_player(w: np.ndarray, src: np.ndarray, dst: np.ndarray, n: int, how: str) -> np.ndarray:
@@ -151,7 +183,7 @@ def node_params(C) -> dict:
 def stage_scores(C):
     """Điểm cầu thủ của từng phương pháp, mọi pha bóng → player_scores.parquet."""
     T = Tables(C.vmean)
-    edge = pd.read_parquet(C.out / "explanations" / "edge_importance_gat.parquet")
+    edge = pd.read_parquet(C.edge_path)
     grp = {k: g["w_e"].to_numpy() for k, g in edge.groupby(PKEY, sort=False)}
     info = json.load(open(C.out_s / "explanations" / "run_info_gat.json", encoding="utf-8"))
     times = {}
@@ -172,7 +204,8 @@ def stage_scores(C):
         if (i + 1) % 2000 == 0:
             log.info("IG %d/%d, %.0f s", i + 1, len(gn), time.time() - t0)
     times["ig"] = time.time() - t0
-    times["shapley_coalitions_mean"] = json.load(open(C.out / "full_test" / "shapley_info.json", encoding="utf-8"))["seconds"]
+    times["shapley_coalitions_mean"] = (json.load(open(C.out / "full_test" / "shapley_info.json", encoding="utf-8"))["seconds"] if C.model_seed == 42
+                                        else json.load(open(C.dir / "checks_values.json"))["seconds"]["mean"])
 
     rows = []
     for i, g in enumerate(C.graphs):
@@ -192,7 +225,8 @@ def stage_scores(C):
     df.to_parquet(C.dir / "player_scores.parquet", index=False)
 
     # đối chiếu: shapley = φ đã lưu ở bước 11; IG cộng đủ tới đâu
-    old = pd.read_parquet(C.out / "shapley" / "player_shapley_mean.parquet")
+    suffix = "" if C.model_seed == 42 else f"_seed{C.model_seed}"
+    old = pd.read_parquet(C.out / "shapley" / f"player_shapley_mean{suffix}.parquet")
     m = df.merge(old[[*PKEY, "player_id", "phi"]], on=[*PKEY, "player_id"])
     y0 = np.array([T[key_of(g)][-1] - T[key_of(g)][0] for g in C.graphs])
     json.dump({"seconds": times, "shapley_max_diff_vs_step11": float((m.shapley - m.phi).abs().max()), "n_rows": len(df),
@@ -246,7 +280,7 @@ def stage_edges(C):
     """D: xoá / giữ 30% cạnh quan trọng nhất, độ đo gốc của GNNExplainer (cạnh), mọi pha bóng."""
     sc = pd.read_parquet(C.dir / "player_scores.parquet")
     by = {k: g.sort_values("node").set_index("node") for k, g in sc.groupby(PKEY, sort=False)}
-    edge = pd.read_parquet(C.out / "explanations" / "edge_importance_gat.parquet")
+    edge = pd.read_parquet(C.edge_path)
     grp = {k: g["w_e"].to_numpy() for k, g in edge.groupby(PKEY, sort=False)}
     rows, t0 = [], time.time()
     for i, (g, gr) in enumerate(zip(C.norm_graphs, C.graphs)):
@@ -363,6 +397,12 @@ def stage_report(C, n_boot=2000):
     res = pd.concat(out, ignore_index=True)
     res.to_csv(C.dir / "benchmark.csv", index=False)
 
+    if C.model_seed != 42:
+        json.dump({"model_seed": C.model_seed, "n_boot": n_boot, "n_graphs_ge3": int(df.groupby(PKEY).ngroups)}, open(C.dir / "report_info.json", "w"), indent=2)
+        d = res[(res.subset == "mọi pha bóng") & (res.target == "pred") & res.metric.isin(["deletion_auc", "insertion_auc"])]
+        print(f"\n=== GAT seed {C.model_seed} ===")
+        print(d[["mode", "metric", "method", "n", "mean", "diff_ref_minus", "diff_ci_low", "diff_ci_high"]].to_string(index=False, float_format=lambda x: f"{x:.4f}"))
+        return
     # đối chiếu với bước 18: drop1/drop2 của "mean" trên cùng tập phải khớp
     old = pd.read_csv(C.out / "full_test" / "deletion_all.csv")
     old = old[old.subset == "mọi pha bóng của 64 trận"].set_index(["k", "method"]).mean_drop
@@ -405,14 +445,15 @@ def stage_report(C, n_boot=2000):
 
 
 class Ctx:
-    def __init__(self, cfg_t, cfg_s):
-        self.out, self.out_s = resolve(cfg_t, "outputs_dir"), resolve(cfg_s, "outputs_dir")
-        self.dir = self.out / "explainer_benchmark"
+    def __init__(self, cfg_t, cfg_s, model_seed=42):
+        self.out, self.out_s, self.model_seed = resolve(cfg_t, "outputs_dir"), resolve(cfg_s, "outputs_dir"), model_seed
+        self.dir = self.out / ("explainer_benchmark" if model_seed == 42 else f"explainer_benchmark_seed{model_seed}")
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.vmean = self.out / "full_test" / "v_tables_mean.npz"
+        self.vmean = self.out / "full_test" / "v_tables_mean.npz" if model_seed == 42 else self.dir / "v_tables_mean.npz"
+        self.edge_path = self.out / "explanations" / "edge_importance_gat.parquet" if model_seed == 42 else self.dir / "edge_importance.parquet"
         self.seed, self.topk = cfg_t["seed"], float(cfg_s["explain"]["fidelity_topk"])
         self.proc_s = resolve(cfg_s, "data.processed_dir")
-        self.model, self.norm, _ = load_model(self.out_s / "models" / "gat_seed42.pt")
+        self.model, self.norm, _ = load_model(self.out_s / "models" / f"gat_seed{model_seed}.pt")
         self.graphs = load_graphs(resolve(cfg_t, "data.processed_dir"))
         self.norm_graphs = [apply_norm(g, self.norm) for g in self.graphs]
         sel = json.loads((self.out_s / "shapley" / "selection.json").read_text(encoding="utf-8"))["selected"]
@@ -423,10 +464,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("config", nargs="?", default="config_wc2022.yaml")
     ap.add_argument("--source-config", default="config.yaml")
-    ap.add_argument("--stage", required=True, choices=["values", "tune", "scores", "metrics", "edges", "stability", "report"])
+    ap.add_argument("--model-seed", type=int, default=42, choices=[42, 43, 44])
+    ap.add_argument("--stage", required=True, choices=["values", "edgemask", "tune", "scores", "metrics", "edges", "stability", "report"])
     args = ap.parse_args()
     cfg_t, cfg_s = load_config(args.config), load_config(args.source_config)
     set_seed(cfg_t["seed"])
-    C = Ctx(cfg_t, cfg_s)
-    {"values": stage_values, "tune": stage_tune, "scores": stage_scores, "metrics": stage_metrics, "edges": stage_edges,
+    C = Ctx(cfg_t, cfg_s, args.model_seed)
+    {"values": stage_values, "edgemask": stage_edgemask, "tune": stage_tune, "scores": stage_scores, "metrics": stage_metrics, "edges": stage_edges,
      "stability": stage_stability, "report": stage_report}[args.stage](C)

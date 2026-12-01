@@ -53,20 +53,25 @@ D.bullet("**Đích đo.** Trước đây em đo mức giảm xác suất có sú
          "vẫn được tính và cho cùng kết luận.")
 D.bullet("**\"Chỉ Shapley cộng đủ thành dự đoán\" là chưa đúng.** Integrated Gradients cũng cộng đủ; trong các cách chấm từ bảng v(S) thì mới chỉ có Shapley.")
 D.bullet("**\"Shapley không yếu rõ ở tiêu chí nào\" là chưa đúng.** Nó thua GNNExplainer ở việc phân biệt người triển khai bóng và ở fidelity+ mức cạnh.")
+pl = R.xc_pl.set_index("column")
+D.bullet(f"**\"Shapley ổn định hơn GNNExplainer\" phải nói hẹp lại.** Đúng khi chạy lại và khi đầu vào bị nhiễu. Giữa hai nửa số trận thì Shapley hơn bản quy từ cạnh, nhưng chưa hơn có ý nghĩa bản mặt nạ đỉnh "
+         f"({f3(pl.stability['shap'])} và {f3(pl.stability['gnnexplainer_n'])}).")
+D.bullet("**\"Duyệt hết mọi nhóm con\" không làm lời giải thích trung thành hơn đáng kể.** Giới hạn nhóm theo mạng chuyền bóng (ý tưởng của Cefis et al., 2026) cho Deletion AUC gần như bằng; cái được của duyệt hết là tính cộng đủ.")
 D.bullet("**\"Cần GNN, mô hình cây không thay được\" em chưa chứng minh được.** TreeSHAP trên VAEP-lite cho nhiều cầu thủ 0 điểm vì VAEP-lite chỉ nhìn ba hành động cuối, không phải vì nó là mô hình cây.")
 
 D.h("7. Giới hạn", 1)
 D.bullet("Độ trung thành chứng minh lời giải thích đúng với mô hình, chưa chứng minh đúng với bóng đá; chưa có người làm chuyên môn xác nhận.")
-D.bullet("Chưa so bằng số với Cefis, Metulini & Carpita (2026), công bố gần nhất; khác dữ liệu, khác nhãn và em chưa cài lại.")
+D.bullet("Chưa tái lập Cefis, Metulini & Carpita (2026) trên dữ liệu của họ; em mới đặt ý tưởng giới hạn nhóm của họ lên GNN của em để so (mục 3).")
+D.bullet("Khi chấm bằng cách xoá hẳn cầu thủ, GStarX (2022) hơn Shapley của em; nếu Shapley cũng tính trên cách đó thì Shapley hơn (mục 3). Phần tra cứu công bố không phải tổng quan hệ thống.")
 D.bullet("Điểm cầu thủ không dự báo thành tích các trận sau tốt hơn GNNExplainer và kém cách chấm \"một mình\" (mục 4).")
 D.bullet("Tiêu chí độ phủ: động cơ có bài bình duyệt, tên và cách đo tiêu chí là của em.")
-D.bullet("So sánh chỉ trên một mô hình (GAT seed 42) và một giải; GNNExplainer mặt nạ đỉnh chưa được tổng hợp thành điểm cầu thủ cả giải.")
+D.bullet("Ba mô hình được so cùng kiến trúc GAT; kiểm thử trên một giải đấu.")
 
 D.h("8. Nội dung xin ý kiến", 1)
 for i, (h, t) in enumerate([
-    ("Về mục đích và tuyên bố.", "Em chọn mục đích là chia công cho cầu thủ theo mô hình và tuyên bố là phương pháp giải thích trung thành hơn, ổn định hơn GNNExplainer. Thầy thấy chọn như vậy đã đúng ý chưa ạ?"),
+    ("Về mục đích và tuyên bố.", "Em chọn mục đích là chia công cho cầu thủ theo mô hình và tuyên bố là phương pháp giải thích trung thành với mô hình hơn GNNExplainer, ổn định hơn khi chạy lại và khi nhiễu. Thầy thấy chọn như vậy đã đúng ý chưa ạ?"),
     ("Về độ đo.", "Deletion AUC và Insertion AUC mức cầu thủ làm độ đo chính đã đủ chưa, hay thầy muốn thêm độ đo nào khác ạ?"),
-    ("Về phần chưa có.", "Trong hai việc: so bằng số với Cefis et al. (2026), và nhờ người làm chuyên môn bóng đá đánh giá, thầy thấy việc nào nên làm trước ạ?"),
+    ("Về phần chưa có.", "Trong hai việc: tái lập Cefis et al. (2026) trên dữ liệu của họ, và nhờ người làm chuyên môn bóng đá đánh giá, thầy thấy việc nào nên làm trước ạ?"),
 ], start=1):
     D.p(f"**Câu {i}. {h}** {t}", after=5)
 D.p("")

@@ -29,7 +29,11 @@ def answers(R, M) -> list[tuple[str, int, str, str, str]]:
     gap = max(m["max_efficiency_gap"] for m in R.sh_info_t["summary"])
     e = lambda met, m: f3(B.e.loc[(M.XB_ALL, met, m)]["mean"])
     st = lambda k, m: f3(B.st.loc[(k, "spearman", m)]["mean"])
-    sh = lambda m, mode="mean": pct(B.share("deletion_auc", m, mode))
+    pl = R.xc_pl.set_index("column")
+    gn = pl.loc["gnnexplainer_n"]
+    rb = R.xc_rb.set_index(["mode", "target", "metric", "method"])["mean"]
+    xi = R.xc_info["restricted"]
+    nseed = 1 + sum(v is not None for v in R.xb_seeds.values())
 
     G1, G2, G3 = "Về đồ thị và đặc trưng", "Về tính mới và đóng góp", "Về giải thích và đánh giá lời giải thích"
     return [
@@ -63,27 +67,32 @@ def answers(R, M) -> list[tuple[str, int, str, str, str]]:
          f"{f3(cm.loc['xt_euro'].auc_roc)} / {f3(cm.loc['xt_euro'].auc_pr)}. VAEP-lite dự đoán tốt hơn vì nó nhìn trạng thái cuối của chuỗi, không phải vì nhìn từng hành động (bước 20, 21). "
          "Em không tuyên bố dự đoán tốt hơn.", "outputs/wc2022/full_test"),
         (G2, 8, "Giới khoa học quốc tế đã có công bố nào làm bài toán như vậy chưa?",
-         "Từng thành phần đã có; trong các bài em đọc được, chưa có bài nào kết hợp cả ba: GNN trên đồ thị chuyền bóng của từng pha bóng, hàm giá trị là dự đoán của chính GNN đó, Shapley "
-         "chính xác cho mọi cầu thủ tham gia. Gần nhất là Cefis, Metulini & Carpita (2026): chia công pha dứt điểm bằng Shapley giới hạn theo mạng chuyền bóng, hàm giá trị từ mô hình xGA dùng XGBoost "
-         "(“xGA is adopted to compute the cohesion function”), kiểm chứng bằng Spearman với xGChain (0,38 và 0,42) và bootstrap, không có phép thử xoá, không so với phương pháp giải thích khác. Em chưa so "
-         "được bằng số với bài này vì khác dữ liệu, khác nhãn, và chưa cài lại.", "Cefis et al. (2026), tóm tắt và trang 15; mục 2.5 báo cáo tổng kết"),
+         "Từng phần đã có, em đọc và nêu tên được; trong các bài đó chưa có bài nào kết hợp cả ba: GNN trên đồ thị chuyền bóng của từng pha bóng, hàm giá trị là dự đoán của chính GNN đó, Shapley chính "
+         "xác cho mọi cầu thủ, kèm độ đo chấm lời giải thích. **SoccerAI** (ĐH Bologna, 2025, trang dự án): GNN dự đoán cú sút và giải thích bằng GNNExplainer, nhưng phần giải thích trên trang chỉ có hình minh "
+         "hoạ, không có độ đo. **Cefis, Metulini & Carpita (2026)**: Shapley giới hạn theo mạng chuyền bóng, hàm giá trị từ XGBoost, và bài ghi “global efficiency no longer holds in general”. "
+         "**Zúñiga-Leyton et al. (2026, Scientific Reports)**: Shapley trên mạng chuyền cả trận, không giải thích mô hình học máy nào. **Chứng minh thế nào**: không so số trực tiếp được vì khác dữ liệu và "
+         f"nhãn, nên em đặt cách giải thích của họ lên cùng GNN của em. GNNExplainer: Deletion AUC {b('deletion_auc', 'gnnexplainer_n')} (tốt nhất) so với Shapley {b('deletion_auc', 'shapley')}. Ý tưởng giới hạn "
+         f"nhóm của Cefis: Deletion AUC ngang ({rb[('mean', 'pred', 'deletion_auc', 'restricted')]:.4f} và {rb[('mean', 'pred', 'deletion_auc', 'shapley')]:.4f}) nhưng chỉ cộng đúng ở "
+         f"{pct(xi['share_exact_restricted_ge3'])} pha bóng từ 3 cầu thủ, Shapley đầy đủ thì mọi pha. Em chưa tái lập bài Cefis trên dữ liệu của họ.",
+         "Cefis et al. (2026), mục 2 và trang 15; SoccerAI (2025); Zúñiga-Leyton et al. (2026); mục 2.5 và 5.14"),
         (G2, 9, "Nhóm có đề xuất mô hình hoặc kiến trúc mới không, hay chỉ cài đặt lại mô hình của người khác?",
          "Không có kiến trúc mới. GATv2 (Brody et al., 2022), GNNExplainer (Ying et al., 2019), giá trị Shapley (1953) đều có sẵn, dùng qua PyTorch Geometric hoặc tự cài theo công thức. Phần của "
          "nhóm là định nghĩa trò chơi hợp tác giữa cầu thủ trên GNN, tính chính xác, và cách kiểm chứng.", "mục 1.2"),
         (G2, 10, "Vậy đóng góp của nhóm ở đây là gì?",
-         "Một đóng góp chính: **phương pháp giải thích** cho bài toán chia công cho cầu thủ, trung thành với mô hình hơn và ổn định hơn GNNExplainer. Các phần đi kèm: bộ kiểm chứng trên giải ngoài; "
+         "Một đóng góp chính: **phương pháp giải thích** cho bài toán chia công cho cầu thủ, trung thành với mô hình hơn GNNExplainer, và ổn định hơn khi chạy lại và khi đầu vào bị nhiễu. Các phần đi kèm: bộ kiểm chứng trên giải ngoài; "
          "hai lỗi phương pháp được phát hiện và sửa (rò rỉ nhãn qua cách cắt pha bóng, lỗi hàm mục tiêu khi chạy GNNExplainer theo lô); phát hiện rằng thêm trạng thái cuối làm dự đoán tốt hơn "
          "nhưng phép chia công xấu đi.", "mục 1.1, 1.2"),
         (G2, 11, "Chứng minh đóng góp đó bằng cách nào?",
          f"Bằng độ đo có trong tài liệu, trên 64 trận mô hình chưa từng thấy. Deletion AUC (thấp là tốt): Shapley {b('deletion_auc', 'shapley')}, GNNExplainer quy từ cạnh "
          f"{b('deletion_auc', 'gnnexplainer')}, GNNExplainer mặt nạ đỉnh {b('deletion_auc', 'gnnexplainer_n')}, ngẫu nhiên {b('deletion_auc', 'random')}, tốt nhất có thể "
          f"{b('deletion_auc', 'best')}. Shapley hơn có ý nghĩa ở {win}/{tot} so sánh, kể cả khi bỏ cầu thủ theo cách nó không được tính trên đó. Các phần cộng lại đúng bằng mức chênh dự đoán (sai "
-         f"lệch {gap:.0e}); xếp hạng cả giải giữa ba seed tương quan {f2(sa.season_p90_spearman.min())}–{f2(sa.season_p90_spearman.max())}.", "bước 22; mục 5.14"),
+         f"lệch {gap:.0e}); kết quả giữ trên cả {nseed} mô hình GAT khác seed (bảng ở mục 5.14); xếp hạng cả giải giữa ba seed tương quan {f2(sa.season_p90_spearman.min())}–{f2(sa.season_p90_spearman.max())}.", "bước 22; mục 5.14"),
         (G2, 12, "Đề xuất tiêu chí đánh giá cầu thủ mới thì nó có lợi ích và điểm mạnh gì, tại sao phải dùng thêm?",
          f"Ba điều đo được. (1) Thông tin mới: khi đã biết xG + xA, xGChain, xGBuildup, xT, VAEP-lite, điểm Shapley còn tính độc lập I = {f3(i5.loc['shap'].independence)} "
          f"{ci0(i5.loc['shap'].ci_low, i5.loc['shap'].ci_high)} (xGChain {f3(i5.loc['xgchain'].independence)}). (2) Phân biệt cầu thủ: D = {f3(d.loc['shap'].discrimination)} so với "
          f"{f3(d.loc['xg_xa'].discrimination)} của xG + xA. (3) Chấm được người mà xG + xA bỏ qua: {pct(pf.zero_label_share.iloc[0])} cầu thủ-trận có xG + xA = 0. Điều chưa có: nó **không** dự báo "
-         f"thành tích sau đó tốt hơn GNNExplainer ({f3(fx.loc['shap'].rho)} và {f3(fx.loc['xai_raw'].rho)}), và kém \"một mình\" ({f3(fx.loc['solo'].rho)}).",
+         f"thành tích sau đó tốt hơn GNNExplainer ({f3(fx.loc['shap'].rho)} và {f3(fx.loc['xai_raw'].rho)}), kém \"một mình\" ({f3(fx.loc['solo'].rho)}), và Integrated Gradients cho điểm cầu thủ ngang "
+         f"hoặc nhỉnh hơn (độ phân biệt {f3(pl.discrimination['ig'])}).",
          "Franks et al. (2016), phương trình 2 và 8; Davis et al. (2024), trang 6992; mục 5.15"),
         (G2, 13, "Ngoài việc khảo sát và thực nghiệm lại các mô hình dự đoán thì còn đóng góp gì nữa không?",
          f"Có; chạy lại mô hình dự đoán chỉ để có mốc. Còn: phương pháp giải thích ở mức cầu thủ; bộ so sánh {tot} phép với GNNExplainer; đo giá trị của điểm cầu thủ bằng khung của Franks et al.; các "
@@ -116,7 +125,8 @@ def answers(R, M) -> list[tuple[str, int, str, str, str]]:
          f"{b('insertion_auc', 'gnnexplainer')} (quy từ cạnh) và {b('deletion_auc', 'gnnexplainer_n')} / {b('insertion_auc', 'gnnexplainer_n')} (mặt nạ đỉnh, đã dò tham số theo đúng độ đo này). Hiệu "
          f"Deletion AUC so với bản mặt nạ đỉnh {f3(-rn.diff_ref_minus)}, CI 95% {ci(-rn.diff_ci_high, -rn.diff_ci_low)}; hơn ở {pct(rn.share_ref_less)} pha bóng, bằng {pct(rn.share_tie)}, kém "
          f"{pct(rn.share_ref_greater)}. Lặp lại khi khởi tạo lại {st('restart', 'shapley')} so với {st('restart', 'gnnexplainer')} và {st('restart', 'gnnexplainer_n')}; ổn định khi nhiễu "
-         f"{st('noise', 'shapley')} so với {st('noise', 'gnnexplainer')}; ổn định hai nửa số trận {f2(me.stability)} so với {f2(gx.stability)}. **Không hơn**: tương quan xG + xA (ngang), người triển khai bóng "
-         f"(thua, {f3(me.rho_buildup_nf)} so với {f3(gx.rho_buildup_nf)}), fidelity+ mức cạnh (thua, {e('fidelity_plus', 'shapley')} so với {e('fidelity_plus', 'gnnexplainer')}).",
+         f"{st('noise', 'shapley')} so với {st('noise', 'gnnexplainer')} và {st('noise', 'gnnexplainer_n')}. **Không hơn**: ổn định giữa hai nửa số trận so với bản mặt nạ đỉnh ({f3(me.stability)} và {f3(gn.stability)}, chưa có "
+         f"ý nghĩa); tương quan xG + xA (ngang); người triển khai bóng (thua, {f3(me.rho_buildup_nf)} so với {f3(gx.rho_buildup_nf)} và {f3(gn.rho_buildup_nf)}); fidelity+ mức cạnh (thua, {e('fidelity_plus', 'shapley')} so với "
+         f"{e('fidelity_plus', 'gnnexplainer')}).",
          "Petsiuk et al. (2018), mục 4.1; mục 5.14"),
     ]

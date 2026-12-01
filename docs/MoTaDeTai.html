@@ -17,15 +17,15 @@
 
 <h3>3. Đóng góp của đề tài</h3>
 <p>Đóng góp chính là <strong>phương pháp giải thích</strong>, không phải mô hình dự đoán. Mỗi pha bóng được xem như một trò chơi hợp tác: người chơi là các cầu thủ, giá trị của một nhóm cầu thủ là xác suất mà GNN dự đoán khi chỉ còn nhóm đó. Phần của mỗi cầu thủ là giá trị Shapley, tính <strong>chính xác</strong> bằng cách duyệt mọi nhóm con, vì mỗi pha bóng có nhiều nhất 11 cầu thủ.</p>
-<p><strong>Điều đề tài cần chứng minh:</strong> trên cùng một mô hình GNN và cùng dữ liệu, lời giải thích bằng giá trị Shapley (a) phản ánh đúng mô hình hơn và (b) ổn định hơn lời giải thích bằng GNNExplainer.</p>
+<p><strong>Điều đề tài cần chứng minh:</strong> trên cùng một mô hình GNN và cùng dữ liệu, lời giải thích bằng giá trị Shapley (a) phản ánh đúng mô hình hơn và (b) ổn định hơn khi chạy lại và khi đầu vào bị nhiễu, so với lời giải thích bằng GNNExplainer.</p>
 <p>Đề tài không đề xuất kiến trúc GNN mới và không đặt mục tiêu dự đoán tốt hơn các mô hình hiện có; GCN, GATv2, GNNExplainer và giá trị Shapley là các công cụ đã có. Điểm riêng là giải thích ở mức <strong>cầu thủ</strong> và phép chia có các phần cộng lại đúng bằng dự đoán trừ mức nền, khác với hướng giải thích ở mức đường chuyền (cạnh) kết hợp chỉ số mạng (centrality).</p>
 
 <h3>4. Độ đo để chứng minh</h3>
 <p>Độ đo được chọn theo mục đích. Vì mục đích là chia dự đoán của mô hình cho cầu thủ, độ đo chính là lời giải thích <strong>đúng với mô hình</strong> đến đâu.</p>
 <table>
 <tr><th>Câu hỏi</th><th>Độ đo</th><th>Ý nghĩa</th><th>So với</th></tr>
-<tr><td><strong>Lời giải thích có đúng với mô hình không? (chính)</strong></td><td><strong>Deletion AUC, Insertion AUC</strong> (Petsiuk và cộng sự, 2018)</td><td>Bỏ dần cầu thủ được chấm quan trọng nhất: dự đoán giảm càng nhanh thì lời giải thích càng đúng. Thêm dần: dự đoán tăng càng nhanh thì càng đúng</td><td>GNNExplainer, Integrated Gradients, thứ tự ngẫu nhiên</td></tr>
-<tr><td><strong>Lời giải thích có ổn định không? (chính)</strong></td><td>Tương quan Spearman</td><td>Giữa các lần chạy lại, khi thêm nhiễu nhỏ vào đầu vào, giữa các trận của cùng cầu thủ</td><td>GNNExplainer</td></tr>
+<tr><td><strong>Lời giải thích có đúng với mô hình không? (chính)</strong></td><td><strong>Deletion AUC, Insertion AUC</strong> (Petsiuk và cộng sự, 2018)</td><td>Bỏ dần cầu thủ được chấm quan trọng nhất: dự đoán giảm càng nhanh thì lời giải thích càng đúng. Thêm dần: dự đoán tăng càng nhanh thì càng đúng</td><td>GNNExplainer, Integrated Gradients, GStarX, thứ tự ngẫu nhiên</td></tr>
+<tr><td><strong>Lời giải thích có ổn định không? (chính)</strong></td><td>Tương quan Spearman</td><td>Giữa các lần chạy lại và khi thêm nhiễu nhỏ vào đầu vào; đo thêm giữa các trận của cùng cầu thủ</td><td>GNNExplainer</td></tr>
 <tr><td>Phép chia có cộng đủ không?</td><td>Sai lệch giữa tổng các phần và dự đoán</td><td>Tổng phần của các cầu thủ phải bằng dự đoán trừ mức nền</td><td>Các cách chia khác</td></tr>
 <tr><td>Điểm cầu thủ có ích không?</td><td>Độ phân biệt, tính độc lập (Franks và cộng sự, 2016); khả năng dự báo các trận sau</td><td>Phân biệt được cầu thủ, có thông tin mà các chỉ số cũ chưa có</td><td>xG + xA, xGChain, xT, VAEP</td></tr>
 <tr><td>GNN có đủ tin cậy để giải thích không?</td><td>AUC-ROC, AUC-PR</td><td>Kiểm tra nền trước khi giải thích</td><td>xT, VAEP rút gọn, GCN</td></tr>
@@ -39,7 +39,7 @@
 <ol>
 <li><strong>Dựng đồ thị:</strong> mỗi pha bóng là một đồ thị có hướng, đỉnh là cầu thủ, cạnh là các đường chuyền; kiểm tra việc gộp các đường chuyền có làm mất thông tin không; cắt pha bóng để mô hình không đoán được nhãn từ cách pha bóng kết thúc.</li>
 <li><strong>Dự đoán:</strong> huấn luyện GCN, GATv2; so sánh với xT và VAEP rút gọn; mô hình GNN dùng để giải thích được chọn dựa trên tập kiểm định.</li>
-<li><strong>Giải thích:</strong> tính giá trị Shapley chính xác cho mọi pha bóng; chạy GNNExplainer và Integrated Gradients làm đối chứng.</li>
+<li><strong>Giải thích:</strong> tính giá trị Shapley chính xác cho mọi pha bóng; chạy GNNExplainer, Integrated Gradients và các cách chia có xét cấu trúc đồ thị (GStarX; giới hạn nhóm cầu thủ theo mạng chuyền bóng) làm đối chứng.</li>
 <li><strong>Đánh giá lời giải thích</strong> theo bảng ở mục 4, trên World Cup 2022, có khoảng tin cậy.</li>
 <li><strong>Điểm cầu thủ:</strong> cộng thành điểm theo trận, theo giải; đánh giá và so với các chỉ số hiện có.</li>
 </ol>
