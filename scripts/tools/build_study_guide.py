@@ -132,6 +132,38 @@ def BOX(title, text):
     doc.add_paragraph().paragraph_format.space_after = Pt(2)
 
 
+# ---- bước 20–21 (đồ thị làm mất thông tin gì): đọc thẳng từ file kết quả của hai bước này, số liệu World Cup 2022 ----
+import pandas as pd  # noqa: E402
+
+_o, _WC = ROOT / "outputs", "World Cup 2022 (mọi trận)"
+IL = pd.read_csv(_o / "info_loss" / "collapse_summary.csv").set_index("dataset").loc["World Cup 2022"]
+_dg = pd.read_csv(_o / "info_loss" / "end_state_diagnostic.csv")
+DG = _dg[(_dg.dataset == "World Cup 2022") & (_dg.n_passes_bin == "tất cả")].set_index("model").auc_roc
+_cmp = pd.read_csv(_o / "sequence" / "comparison.csv")
+SQ = _cmp[(_cmp.dataset == _WC) & (_cmp.subset == "tất cả")].set_index("variant")
+_ag = pd.read_csv(_o / "sequence" / "shapley_agreement.csv")
+_ag = _ag[_ag.dataset == _WC]
+AG_SEED, AG = _ag[_ag.variant == "agg"], _ag[_ag.variant != "agg"].set_index("variant")
+SQQ = pd.read_csv(_o / "sequence" / "shapley_quality.csv").query("dataset == @_WC").set_index("variant")
+SQC = pd.read_csv(_o / "sequence" / "shapley_concentration.csv").query("dataset == @_WC").set_index("model")
+N_TESTS = sum(len(re.findall(r"^def test_", f.read_text(encoding="utf-8"), re.M)) for f in (ROOT / "tests").glob("test_*.py"))
+
+# ---- căn cứ tài liệu của từng lập luận: dùng chung bảng với báo cáo tổng kết (make_report.source_rows) ----
+import sys  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "scripts")); sys.path.insert(0, str(ROOT / "src"))
+import make_report as _M  # noqa: E402
+from xai_football.config import load_config as _load_config  # noqa: E402
+
+_R = _M.Results(_load_config(str(ROOT / "config.yaml")), _load_config(str(ROOT / "config_wc2022.yaml")))
+SRC_ROWS = _M.source_rows(_R)
+sys.path.insert(0, str(ROOT / "scripts" / "tools"))
+import advisor_questions as _A  # noqa: E402
+
+ADVISOR = _A.answers(_R, _M)
+_B = _M.Bench(_R)
+BX = lambda met, m, mode="mean": vn(float(_B.g(met, m, mode)["mean"]))
+
 QN = [0]
 
 
@@ -363,7 +395,7 @@ T(["Tiêu chí", "Đo gì", "Shapley", "Cách khác đáng chú ý"],
 FIGURE("f09_rho.png", "Tương quan với xG + xA. Shapley ngang nhóm đầu nhưng không đứng đầu.", 11.5)
 FIGURE("f10_stability.png", "Độ ổn định giữa trận lẻ và trận chẵn, kèm khoảng tin cậy 95%.", 11.5)
 BOX("Kết luận phải thuộc, nói đúng như thế này",
-    f"Shapley **không đứng đầu** ở tiêu chí tương quan nào: \"Một mình\" cao hơn về xG + xA; so với TreeSHAP-VAEP (p = {pv(tv['d_xg_xa_p'])}) và GNNExplainer (p = {pv(gx['d_xg_xa_p'])}) thì chưa khác biệt có ý nghĩa; GNNExplainer và PageRank phân biệt người triển khai tốt hơn. Giá trị của Shapley là: **cách duy nhất vừa cộng đủ thành dự đoán, vừa chấm mọi người tham gia, và không yếu rõ ở tiêu chí nào**. Không dùng từ \"tốt nhất\" hay \"vượt trội\".")
+    f"Shapley **không đứng đầu** ở tiêu chí tương quan nào: \"Một mình\" cao hơn về xG + xA; so với TreeSHAP-VAEP (p = {pv(tv['d_xg_xa_p'])}) và GNNExplainer (p = {pv(gx['d_xg_xa_p'])}) thì chưa khác biệt có ý nghĩa; GNNExplainer và PageRank phân biệt người triển khai tốt hơn. Giá trị của Shapley là: **trung thành với mô hình hơn và ổn định hơn GNNExplainer, cộng đủ thành dự đoán, chấm mọi người tham gia** (Integrated Gradients cũng cộng đủ và bám sát Shapley). Không dùng từ \"tốt nhất\" hay \"vượt trội\".")
 H("Xếp hạng cả giải", 2)
 T(["Hạng", "Cầu thủ", "Đội", "Điểm Shapley", "xG + xA", "Giải thưởng FIFA"],
   [[str(i + 1), r["name"], r["team"], vn(r["shap"], 1), vn(r["xg_xa"], 2), r["award"] or ""] for i, r in enumerate(F["top10"])], widths=[1.3, 4.2, 2.8, 2.6, 2.0, 3.7], size=9.5)
@@ -384,7 +416,7 @@ B(["**Giải thích mô hình, không phải sự thật.** Giá trị Shapley c
    "**Phép thử xoá cầu thủ có lợi cho Shapley**: nó dùng đúng cách \"bỏ cầu thủ\" mà Shapley được tính trên đó.",
    "**Một giải ngoài**: Euro và World Cup đều là giải đội tuyển nam, cùng nguồn StatsBomb. Chưa kết luận được cho giải vô địch quốc gia hay bóng đá nữ.",
    "**Chỉ đo tấn công**: nhãn là \"dẫn đến cú sút\", nên hậu vệ và thủ môn xếp thấp."])
-P("**Hướng phát triển (đã ghi trong báo cáo):** huấn luyện GNN có che ngẫu nhiên cầu thủ để việc bỏ cầu thủ nằm trong phân phối; Shapley lấy mẫu khi mở rộng lên đồ thị cả trận hay dữ liệu tracking; thêm giải đấu (Wyscout Open Dataset); so với PGExplainer.")
+P("**Hướng phát triển (đã ghi trong báo cáo):** huấn luyện GNN có che ngẫu nhiên cầu thủ để việc bỏ cầu thủ nằm trong phân phối; Shapley lấy mẫu khi mở rộng lên đồ thị cả trận hay dữ liệu tracking; thêm giải đấu (Wyscout Open Dataset); nhờ người làm chuyên môn đánh giá.")
 
 # ================================================================== 10
 H("10. Các con số phải thuộc")
@@ -395,11 +427,12 @@ T(["Con số", "Giá trị", "Nói kèm"],
    ["AUC-ROC GAT", f"{vn(F['transfer']['euro_roc'])} (test Euro) → {vn(gat['auc_roc'])} (World Cup)", "không kém đi"],
    ["AUC-ROC VAEP-lite", vn(vaep["auc_roc"]), "tốt hơn GAT, nói thật"],
    ["Số nhóm con", num(F["n_coalitions"]), "duyệt hết, không lấy mẫu"],
-   ["Tổng điểm / dự đoán", f"Shapley {pct(shp['sum_ratio'])}; bỏ-một-người {pct(loo['sum_ratio'])}; một mình {pct(solo['sum_ratio'])}", "chỉ Shapley cộng đủ"],
+   ["Tổng điểm / dự đoán", f"Shapley {pct(shp['sum_ratio'])}; bỏ-một-người {pct(loo['sum_ratio'])}; một mình {pct(solo['sum_ratio'])}", "Integrated Gradients cũng cộng đủ"],
    ["Cầu thủ bị 0 điểm", f"Shapley {pct(shp['zero_share'])}; TreeSHAP-VAEP {pct(tv['zero_share'])}", ""],
    ["ρ với xG + xA", f"Shapley {vn(shp['rho_xg_xa'])}; một mình {vn(solo['rho_xg_xa'])}; TreeSHAP {vn(tv['rho_xg_xa'])}; GNNExplainer {vn(gx['rho_xg_xa'])}", "không đứng đầu"],
    ["Độ ổn định", f"Shapley {vn(shp['stability'], 2)}; GNNExplainer {vn(gx['stability'], 2)}", f"giữa 3 seed: {vn(F['seed_agreement'][0], 2)}–{vn(F['seed_agreement'][1], 2)}"],
-   ["Xoá 1 cầu thủ", f"Shapley {vn(d1['shapley'])}; tối đa {vn(d1['oracle'])}; GNNExplainer {vn(d1['gnnexplainer'])}; ngẫu nhiên {vn(d1['random'])}", f"trên {num(d1['n'])} pha bóng"],
+   ["Deletion AUC (thấp là tốt)", f"Shapley {BX('deletion_auc', 'shapley')}; GNNExplainer {BX('deletion_auc', 'gnnexplainer_n')} (đỉnh), {BX('deletion_auc', 'gnnexplainer')} (cạnh); ngẫu nhiên {BX('deletion_auc', 'random')}", "ĐỘ ĐO CHÍNH, câu 20"],
+   ["Xoá 1 cầu thủ", f"Shapley {vn(d1['shapley'])}; tối đa {vn(d1['oracle'])}; GNNExplainer quy từ cạnh {vn(d1['gnnexplainer'])}; ngẫu nhiên {vn(d1['random'])}", f"trên {num(d1['n'])} pha bóng"],
    ["Rò rỉ nhãn", f"AUC {vn(L['auc_old'], 2)} → {vn(L['auc_new'], 2)}", "sau cắt đối xứng"],
    ["Ví dụ", f"ŷ = {vn(ex['yhat'], 3)}; {ex['short'][4]} {sg(phi[ex['short'][4]])}", "chung kết, phút 35"],
    ["Tái lập", f"{F['checks']['passed']}/{F['checks']['n']} phép đối chiếu khớp", ""]],
@@ -407,12 +440,25 @@ T(["Con số", "Giá trị", "Nói kèm"],
 
 # ================================================================== 11
 H("11. Câu hỏi thầy cô có thể hỏi và cách trả lời")
+H("0. Hai mươi câu thầy đã hỏi ở buổi vấn đáp (đọc phần này trước)", 2)
+P("Mạch trả lời chung, thuộc lòng bốn bước: **mục đích** (chia công cho từng cầu thủ) → **tuyên bố** (phương pháp giải thích tốt hơn, không phải dự đoán tốt hơn) → **độ đo** (Deletion AUC, "
+  f"Insertion AUC ở mức cầu thủ) → **con số** (Deletion AUC, thấp là tốt: Shapley {BX('deletion_auc', 'shapley')}; GNNExplainer {BX('deletion_auc', 'gnnexplainer')} quy từ cạnh và "
+  f"{BX('deletion_auc', 'gnnexplainer_n')} mặt nạ đỉnh; ngẫu nhiên {BX('deletion_auc', 'random')}; tốt nhất có thể {BX('deletion_auc', 'best')}). Luôn nói kèm chỗ thua: người triển khai bóng, fidelity+ mức cạnh; "
+  "và chỗ ngang: tương quan xG + xA, dự báo. Số thập phân ở phần này viết bằng dấu chấm như trong báo cáo; số mục trong dòng Căn cứ là của báo cáo tổng kết.")
+_g = None
+for _grp, _n, _q, _a, _src in ADVISOR:
+    if _grp != _g:
+        H(_grp, 3); _g = _grp
+    _p = doc.add_paragraph(); _p.paragraph_format.space_before = Pt(6); _p.paragraph_format.space_after = Pt(2); _p.paragraph_format.keep_with_next = True
+    _r = _p.add_run(f"Thầy hỏi {_n}. {_q}"); _r.bold = True; _r.font.color.rgb = GREEN
+    P(_a, after=2)
+    P(f"Căn cứ: {_src}. ", after=5)
 H("A. Về bài toán và ý tưởng", 2)
 QA("Đồ án của em làm gì?", "Bốn bước: pha bóng thành đồ thị, GAT dự đoán xác suất dẫn đến cú sút, giá trị Shapley chia xác suất đó cho từng cầu thủ, rồi đánh giá bằng sáu tiêu chí trên World Cup 2022.",
    "Em chia xác suất dẫn đến cú sút của một pha bóng cho từng cầu thủ tham gia bằng giá trị Shapley tính chính xác trên một mạng nơ-ron đồ thị, và kiểm chứng trên một giải mô hình chưa từng thấy.")
 QA("Đã có xG, xA, xT, VAEP rồi, làm cái này để làm gì?", "xG + xA chỉ ghi công người sút và người chuyền cuối. xGChain chia đều cho mọi người. xT và VAEP định giá từng hành động riêng lẻ. Chưa có cách nào chia dự đoán của một mô hình nhìn cả tập cầu thủ sao cho các phần cộng lại đúng bằng dự đoán.",
    "Các chỉ số đó hoặc bỏ sót người triển khai bóng, hoặc chia đều, hoặc xét từng hành động riêng lẻ. Em muốn một cách chia có đơn vị, cộng đủ, và chấm mọi người tham gia.")
-QA("Đóng góp mới của đồ án là gì?", f"(1) Dùng giá trị Shapley với người chơi là **cầu thủ** (không phải đặc trưng) trên một GNN, và tính **chính xác** nhờ n ≤ {T_['max_players_per_graph']}. (2) Bộ sáu tiêu chí đánh giá và các phép đối chứng (TreeSHAP trên VAEP-lite, bỏ-một-người, một mình, ba seed). (3) Kiểm thử trên giải ngoài và công cụ kiểm chứng (bước 18, trang web).",
+QA("Đóng góp mới của đồ án là gì?", f"(1) Dùng giá trị Shapley với người chơi là **cầu thủ** (không phải đặc trưng) trên một GNN, và tính **chính xác** nhờ n ≤ {T_['max_players_per_graph']}. (2) So sánh phương pháp giải thích trên cùng mô hình (Deletion / Insertion AUC, bốn biến thể GNNExplainer, Integrated Gradients, bước 22). (3) Đo giá trị của điểm cầu thủ (độ phân biệt, tính độc lập, dự báo, bước 23) và các đối chứng. (4) Các phát hiện: PageRank không bổ sung thông tin; dự đoán tốt hơn không cho phép chia công tốt hơn. (5) Hai lỗi phương pháp đã sửa: rò rỉ nhãn qua cách cắt pha bóng, lỗi hàm mục tiêu GNNExplainer theo lô. Không có kiến trúc hay thuật toán mới.",
    "Coi mỗi pha bóng là một trò chơi hợp tác giữa các cầu thủ và tính giá trị Shapley chính xác trên GNN; kèm một bộ tiêu chí đánh giá và kiểm thử trên giải ngoài.")
 QA("Vì sao dự đoán \"có sút\" mà không dự đoán \"có bàn thắng\"?", f"Bàn thắng quá hiếm: nhãn dương sẽ rất ít, mô hình khó học và kết quả không ổn định. Cú sút xảy ra ở {pct(D['euro']['shot_rate'], 1)} pha bóng của Euro, đủ để học. Tạo ra cú sút cũng là mục tiêu trực tiếp của một pha tấn công.", "Bàn thắng quá hiếm để học ổn định; cú sút đủ nhiều và vẫn phản ánh một pha tấn công thành công.")
 H("B. Về dữ liệu", 2)
@@ -427,7 +473,12 @@ QA("GNN là gì? GAT khác GCN thế nào?", "GNN cập nhật biểu diễn c�
    "GNN là mạng nơ-ron truyền thông tin giữa các đỉnh của đồ thị. GAT thêm cơ chế chú ý để cân nhắc mức quan trọng của từng hàng xóm.")
 QA("Vì sao chọn GAT mà không chọn mô hình dự đoán tốt nhất là VAEP-lite?", f"Em đã thử giải thích VAEP-lite bằng TreeSHAP. Tương quan với xG + xA ngang Shapley ({vn(tv['rho_xg_xa'])} so với {vn(shp['rho_xg_xa'])}, p = {pv(tv['d_xg_xa_p'])}), nhưng VAEP-lite chỉ nhìn 3 hành động cuối nên {pct(tv['zero_share'])} cầu thủ tham gia bị 0 điểm, và người không kết thúc chỉ nhận {pct(tv['share_nonfinisher'], 1)} tổng điểm.",
    "Vì mục tiêu là chia công cho cầu thủ. GAT nhận cả tập cầu thủ làm đầu vào nên chia được cho mọi người; VAEP-lite chỉ nhìn 3 hành động cuối.")
-QA("Vì sao GAT dự đoán kém VAEP-lite?", "VAEP-lite thấy toạ độ chính xác và kết quả của từng hành động gần nhất. GAT thấy bản tóm tắt theo cầu thủ (vị trí trung bình, số lần chạm…), mất thông tin về thứ tự và thời điểm. Ngoài ra đồ thị rất nhỏ, khoảng 5 đỉnh.", "VAEP-lite nhìn từng hành động với toạ độ chính xác; GAT nhìn bản tóm tắt theo cầu thủ nên mất một phần thông tin về trình tự.")
+QA("Vì sao GAT dự đoán kém VAEP-lite?", f"Em đã đo (bước 20). Đồ thị không cho biết **chuỗi kết thúc ở đâu**: nó có vị trí trung bình và vị trí chạm cuối của từng cầu thủ nhưng không biết ai chạm bóng sau cùng. Một mô hình cây trên đúng các đặc trưng của đồ thị đạt AUC-ROC {vn(DG['A. Đặc trưng của đồ thị gộp (không cấu trúc)'])} (GAT {vn(SQ.loc['agg'].auc_roc)}); thêm ba con số về vị trí bóng cuối cùng thì lên {vn(DG['B. A + trạng thái cuối của chuỗi'])}, ngang VAEP-lite ({vn(SQ.loc['vaep'].auc_roc)}). Điểm possession của VAEP-lite chính là xác suất tại hành động cuối, tức nó gần như chỉ nhìn trạng thái cuối. Không nên trả lời là \"vì VAEP-lite nhìn từng hành động theo thứ tự\": giữ thứ tự đường chuyền trong đồ thị không làm GAT tốt lên.", "Vì đồ thị không chứa trạng thái cuối của chuỗi, tức bóng đang ở đâu ngay trước điểm cắt. VAEP-lite thì gần như chỉ nhìn đúng thứ đó.")
+QA("A chuyền cho B, B chuyền lại cho A, A chuyền cho B lần nữa thì đồ thị có mấy cạnh? Đồ thị có làm mất thông tin không?", f"**2 cạnh**: A→B (tỉ trọng 2/3, đặc trưng là trung bình của hai đường chuyền) và B→A (1/3). Các đường chuyền cùng một cặp có hướng bị gộp, thứ tự không còn. Trên World Cup: {pct(IL.share_poss_level2)} pha bóng có cạnh bị gộp, {pct(IL.share_passes_merged)} đường chuyền không còn cạnh riêng, tỉ lệ nén (số đường chuyền / số cạnh) trung vị {vn(IL.median_compression, 2)}, lớn nhất {vn(IL.max_compression, 2)}. Trường hợp hai, ba cầu thủ chuyền qua lại hơn mười lần **không có** trong dữ liệu: pha bóng chỉ có 2 cầu thủ có nhiều nhất {int(IL.max_passes_two_player_graph)} đường chuyền, pha bóng từ 10 đường chuyền luôn có ít nhất {int(IL.min_players_when_ge10_passes)} cầu thủ. Có kiểm thử tự động cho đúng ví dụ này (tests/test_sequence_variants.py).", "Hai cạnh, và có mất thứ tự. Em đã đo: khoảng một phần năm pha bóng có cạnh bị gộp, nhưng mức gộp nông và trường hợp cực đoan không xuất hiện trong dữ liệu.")
+QA("Nếu không gộp cạnh và giữ thứ tự đường chuyền thì kết quả có đổi không?", f"Em đã dựng lại đồ thị (mỗi đường chuyền một cạnh, có thứ tự thời gian) và huấn luyện lại GAT cùng cấu hình, 3 seed (bước 21). AUC-ROC trên World Cup {vn(SQ.loc['seq'].auc_roc)} so với {vn(SQ.loc['agg'].auc_roc)}: không đổi. Giá trị Shapley trên mô hình mới khớp mô hình cũ {vn(AG.loc['seq'].possession_spearman_mean, 2)} trong từng pha bóng và {vn(AG.loc['seq'].season_p90_spearman, 2)} cho xếp hạng cả giải, bằng hoặc cao hơn mức hai seed của cùng một mô hình khớp nhau ({vn(AG_SEED.possession_spearman_mean.min(), 2)}–{vn(AG_SEED.possession_spearman_mean.max(), 2)} và {vn(AG_SEED.season_p90_spearman.min(), 2)}–{vn(AG_SEED.season_p90_spearman.max(), 2)}). Đối chứng: huấn luyện lại đồ thị gộp bằng cùng đoạn mã cho đúng dự đoán đã lưu.", "Không. Dự đoán không đổi, còn điểm cầu thủ thay đổi ít hơn cả khi đổi seed huấn luyện.")
+QA("Vậy sao không thêm trạng thái cuối vào đồ thị cho dự đoán tốt hơn?", f"Em đã thử. AUC-ROC lên {vn(SQ.loc['end'].auc_roc)} (từ {vn(SQ.loc['agg'].auc_roc)}; VAEP-lite {vn(SQ.loc['vaep'].auc_roc)}). Nhưng khi đó {pct(SQC.loc['end'].last_player_share_of_abs_phi)} điểm Shapley của một pha bóng dồn vào người giữ bóng cuối (mô hình hiện tại {pct(SQC.loc['agg'].last_player_share_of_abs_phi)}; chia đều {pct(SQC.loc['agg'].uniform_share)}), tương quan của điểm cầu thủ với xG + xA giảm từ {vn(SQQ.loc['end'].rho_xg_xa_old)} xuống {vn(SQQ.loc['end'].rho_xg_xa_new)}, độ ổn định từ {vn(SQQ.loc['end'].stability_old, 2)} xuống {vn(SQQ.loc['end'].stability_new, 2)}. Mục tiêu của đồ án là chia công cho mọi cầu thủ tham gia, nên em giữ đồ thị hiện tại và nêu rõ đây là một đánh đổi: mô hình được giải thích không phải mô hình dự đoán tốt nhất.", "Em đã thử: dự đoán tốt hơn hẳn, nhưng điểm dồn hết về người giữ bóng cuối và điểm cầu thủ kém đi. Đó là một đánh đổi, và em chọn phép chia công.")
+QA("Đã có công bố quốc tế nào làm bài toán này chưa?", "Từng phần thì có. GNN trên dữ liệu bóng đá: TacticAI (Wang et al., 2024, phạt góc), Bekkers & Sahasrabudhe (2023, phản công, giải thích bằng permutation importance trên đặc trưng), GoalNet (Jiang et al., 2025, chia ΔxT theo độ lớn vector nhúng). Shapley cho cầu thủ bóng đá: Hiller (2015, theo kết quả trận), và gần nhất là **Cefis, Metulini & Carpita (2026, Computational Statistics)**: chia công của một pha dứt điểm bằng Shapley, hàm giá trị từ XGBoost, nhóm con bị giới hạn theo mạng chuyền bóng. Shapley để giải thích GNN: GraphSVX, SubgraphX, GNNShap, đều xấp xỉ. Trong các bài em đọc được chưa có bài nào kết hợp cả ba: GNN trên đồ thị chuyền bóng của từng pha bóng, hàm giá trị là chính dự đoán của GNN, và Shapley tính chính xác cho mọi cầu thủ. Nói đúng mức: đây là trong phạm vi em tra được, không khẳng định chưa ai làm.", "Từng thành phần đã có; bài gần nhất là Cefis et al. (2026) dùng Shapley với XGBoost cho pha dứt điểm. Em chưa thấy bài nào dùng GNN làm hàm giá trị và tính Shapley chính xác cho mọi cầu thủ.")
+QA("GAT đã có trọng số chú ý, sao không lấy luôn nó làm lời giải thích?", "Vì trọng số chú ý không phải là mức đóng góp vào dự đoán. Jain & Wallace (2019) cho thấy \"learned attention weights are frequently uncorrelated with gradient-based measures of feature importance\" và có thể tìm ra phân phối chú ý rất khác mà dự đoán không đổi. Kết quả đó là trên mô hình ngôn ngữ, áp sang GAT là suy rộng, nên em nói ở mức \"không có cơ sở để coi chú ý là lời giải thích\". Ngoài ra chú ý nằm trên cạnh, không cộng lại thành dự đoán, còn đồ án cần một phép chia cho cầu thủ.", "Chú ý cho biết mô hình nhìn vào đâu, không cho biết phần đó đóng góp bao nhiêu vào dự đoán, và nó không cộng lại thành dự đoán.")
 QA("Vì sao không thử GraphSAGE, GIN hay Graph Transformer?", "Nói thật: nhóm chưa thử. Đồ thị pha bóng rất nhỏ nên khác biệt giữa các kiến trúc khó lớn, và mục tiêu của đồ án là cách giải thích chứ không phải đua kiến trúc. GCN đã được dùng làm mốc. Thử thêm kiến trúc là việc có thể làm tiếp.", "Em chưa thử. Em chọn GATv2 vì nó dùng được đặc trưng cạnh và có chú ý, còn trọng tâm của đồ án là phần giải thích.")
 QA("Đặc trưng cạnh có giúp mô hình không?", f"Thử bỏ đặc trưng cạnh (seed 42, test Euro): AUC-ROC {vn(AB[2]['auc_roc_test'])} so với {vn(AB[0]['auc_roc_test'])} của bản đầy đủ. Không kém đi. Phần lớn thông tin nằm ở đặc trưng đỉnh và cấu trúc.", "Trên dữ liệu này thì không rõ: bỏ đặc trưng cạnh không làm mô hình kém đi.")
 QA("Vì sao dùng trọng số lớp dương? Có hệ quả gì?", f"Chỉ khoảng 16% pha bóng có sút. Trọng số {vn(G['train']['pos_weight'], 2)} làm mô hình chú ý hơn đến lớp hiếm. Hệ quả: ŷ trung bình {vn(gm['mean_pred'], 2)} trong khi thực tế {pct(gm['pos_rate'], 1)}; ECE = {vn(gm['ece'], 2)}.", "Để bù mất cân bằng lớp. Hệ quả là xác suất bị đẩy cao, chưa hiệu chỉnh; thứ hạng thì vẫn đúng.")
@@ -444,7 +495,7 @@ QA("Giá trị Shapley âm nghĩa là gì?", "Nghĩa là theo mô hình, sự c�
 QA("Giá trị Shapley có phải quan hệ nhân quả không?", "Không. Nó đo cầu thủ quan trọng thế nào đối với **mô hình**. Nó trung thành với mô hình (cộng đủ thành dự đoán), nhưng mô hình có thể sai, và mô hình chỉ thấy tương quan trong dữ liệu.", "Không. Nó giải thích mô hình, không chứng minh nguyên nhân.")
 H("E. Về kết quả và đánh giá", 2)
 QA("Shapley tương quan với xG + xA không cao hơn cách khác, vậy nó hơn ở đâu?", f"\"Một mình\" đạt {vn(solo['rho_xg_xa'])} nhưng tổng điểm thành {pct(solo['sum_ratio'])}; TreeSHAP-VAEP {vn(tv['rho_xg_xa'])} nhưng {pct(tv['zero_share'])} cầu thủ bị 0 điểm; GNNExplainer {vn(gx['rho_xg_xa'])} nhưng không cộng thành dự đoán và ổn định {vn(gx['stability'], 2)}. Thêm nữa, xG + xA chỉ ghi nhận hai người chạm bóng cuối nên không phải đáp án đúng.",
-   "Nó không hơn về tương quan. Nó là cách duy nhất vừa cộng đủ thành dự đoán, vừa chấm mọi người tham gia, và không yếu rõ ở tiêu chí nào.")
+   "Nó không hơn về tương quan. Nó trung thành với mô hình hơn GNNExplainer (Deletion AUC), ổn định hơn, cộng đủ thành dự đoán và chấm mọi người tham gia. Nó thua GNNExplainer ở việc nhận ra người triển khai bóng.")
 QA("Nếu \"Một mình\" tương quan và ổn định cao hơn, sao không dùng nó?", f"Vì nó không phải phép chia: tổng điểm bằng {pct(solo['sum_ratio'])} dự đoán, tức đếm trùng phần mà nhiều người cùng tạo ra. Nó trả lời câu hỏi \"một mình người này làm được gì\", không phải \"người này đóng góp bao nhiêu vào pha bóng này\".", "Vì tổng điểm của nó vượt dự đoán 30%: nó đếm trùng, không phải cách chia công.")
 QA("Vì sao bỏ hướng Hybrid Centrality ban đầu?", f"Điểm = α · PageRank + (1 − α) · điểm GNNExplainer. Dò α trên val: tốt nhất tại α = 0 (ρ = {vn(G['alpha']['rho_alpha0'])}), giảm dần đến {vn(G['alpha']['rho_alpha1'])} khi α = 1. Nhóm coi đây là một kết quả, không chỉnh quy trình để ép α > 0.", "Vì dò α trên tập val ra α = 0: PageRank không bổ sung thông tin; và trọng số GNNExplainer không cộng thành dự đoán.")
 QA("Độ ổn định đo thế nào? Vì sao quan trọng?", f"Lấy cầu thủ đá từ 4 trận, xếp các trận theo thứ tự, tính điểm trung bình mỗi 90 phút ở các trận lẻ và các trận chẵn, rồi tính Spearman giữa hai nửa. Shapley {vn(shp['stability'], 2)} (khoảng 95%: {vn(shp['stability_ci_low'], 2)} – {vn(shp['stability_ci_high'], 2)}). Một cách chấm tốt phải phản ánh năng lực, không phải may rủi của một trận.", "Chia các trận của mỗi cầu thủ làm hai nửa rồi so điểm. Điểm phản ánh năng lực thì phải lặp lại giữa các trận.")
@@ -452,11 +503,23 @@ QA("Phép thử xoá cầu thủ có công bằng không?", f"Bỏ người đi�
 QA("Kết quả có phụ thuộc lần huấn luyện không?", f"Tính lại Shapley trên GAT seed 43 và 44: Spearman xếp hạng cả giải giữa các seed từ {vn(F['seed_agreement'][0], 2)} đến {vn(F['seed_agreement'][1], 2)}.", "Gần như không: xếp hạng cả giải giữa ba lần huấn luyện tương quan 0,96 đến 0,98.")
 QA("Vì sao hậu vệ, thủ môn và trung phong cắm xếp thấp?", f"Nhãn là \"dẫn đến cú sút\" nên chỉ đo tấn công. Và mô hình không thấy cú sút: người chỉ xuất hiện để dứt điểm gần như không có mặt trong đồ thị. Giroud (Chiếc giày Đồng) đứng thứ {AW['Olivier Giroud']['shap_rank']}.", "Vì mô hình chỉ đo đóng góp tấn công và không thấy cú sút.")
 QA("Khoảng tin cậy tính thế nào?", "Bootstrap theo trận: lấy mẫu lại 64 trận có hoàn lại, 2.000 lần, tính lại AUC mỗi lần, lấy phân vị 2,5% và 97,5%. Lấy mẫu theo trận chứ không theo pha bóng vì các pha bóng cùng trận không độc lập.", "Bootstrap lấy mẫu lại theo trận, 2.000 lần.")
+QA("Mục đích cuối cùng của nhóm là gì? Từ đó chọn độ đo thế nào?", f"Mục đích: đánh giá đóng góp tấn công của từng cầu thủ bằng cách **chia** xác suất dẫn đến cú sút của một pha bóng cho **mọi** người tham gia. Từ đó có bốn độ đo chính: (1) các phần có cộng đúng bằng dự đoán không (Shapley 100%, bỏ-một-người {pct(loo['sum_ratio'])}, một mình {pct(solo['sum_ratio'])}); (2) có ai tham gia mà bị bỏ sót không (TreeSHAP trên VAEP-lite: {pct(tv['zero_share'])} nhận 0); (3) bỏ người điểm cao nhất thì dự đoán có giảm mạnh không ({vn(d1['shapley'])}, tối đa {vn(d1['oracle'])}); (4) điểm có lặp lại giữa các trận không ({vn(shp['stability'], 2)}). AUC và tương quan với xG + xA vẫn được báo cáo nhưng đo mục đích khác: nếu chỉ cần dự đoán thì VAEP-lite tốt hơn, nếu chỉ cần khớp xG + xA thì \"một mình\" cao hơn. Thí nghiệm thêm trạng thái cuối cho thấy rõ: AUC tăng nhưng phép chia công xấu đi.", "Chia xác suất của pha bóng cho mọi cầu thủ tham gia. Vì là phép chia nên độ đo chính là cộng đủ, độ phủ, trung thành với mô hình và ổn định; AUC và xG + xA chỉ là phép kiểm tra phụ.")
+QA("Các tiêu chí đánh giá lấy từ bài báo nào? Vì sao chúng quan trọng?", f"Hai lớp căn cứ. **Bài báo**: cộng đủ là Tính chất 1 (local accuracy) trong Lundberg & Lee (2017), gốc từ tiên đề hiệu quả của Shapley (1953); phép thử xoá là cách đánh giá của Samek et al. (2017, MoRF / AOPC) và Petsiuk et al. (2018, deletion metric); fidelity, sparsity, stability cho GNN là của Yuan et al. (2022) và Agarwal et al. (2023); ổn định của một chỉ số cầu thủ là của Franks et al. (2016); so hai lời giải thích bằng tương quan thứ hạng là của Krishna et al. (2022). **Số liệu**: vi phạm tiêu chí nào thì có hậu quả đo được: \"một mình\" cộng thành {pct(solo['sum_ratio'])} tức đếm trùng; TreeSHAP trên VAEP-lite để {pct(tv['zero_share'])} cầu thủ nhận 0; bỏ người đứng đầu theo GNNExplainer **quy từ cạnh** thì xác suất có sút giảm {vn(d1['gnnexplainer'])}, ngang ngẫu nhiên {vn(d1['random'])} (bản mặt nạ đỉnh thì tốt hơn hẳn, xem câu 20 của thầy). Riêng tiêu chí độ phủ: động cơ có bài bình duyệt (Decroos et al., 2019; 2020), tên tiêu chí do nhóm suy từ mục đích. Bảng đầy đủ kèm câu trích ở mục G.", "Mỗi tiêu chí có một bài báo đứng sau (Lundberg & Lee, Samek, Petsiuk, Yuan, Franks, Krishna) và có số liệu cho thấy vi phạm nó thì kết luận sai. Riêng độ phủ là tiêu chí nhóm tự suy từ mục đích.")
+QA("Công thức và con số lấy từ đâu? Em có tái lập kết quả của bài báo nào không?", "Công thức đều có nguồn: Shapley (1953), chỉ số tương tác của Grabisch & Roubens (1999), GNNExplainer (Ying et al., 2019), VAEP (Decroos et al., 2019), xT (Singh, 2019), xGChain / xGBuildup (Lawrence, 2018). Con số thì **không lấy từ bài nào**: tất cả do pipeline của nhóm tính từ StatsBomb Open Data; chỉ có xG của từng cú sút là của StatsBomb. Phải nói thật: nhóm chưa tái lập con số của bài báo nào, vì chưa có bài nào cùng bài toán trên cùng dữ liệu, và VAEP-lite là bản rút gọn của nhóm (dự đoán \"có sút\", dùng HistGradientBoosting) chứ không phải VAEP gốc. Tính đúng của phần cài đặt được kiểm bằng kiểm thử tự động (Shapley khớp định nghĩa theo hoán vị và ví dụ tính tay; xGChain theo định nghĩa của StatsBomb; AUC khớp scikit-learn) và bằng bước 18 chạy lại từ mô hình đã lưu.", "Công thức có nguồn, con số là của nhóm tính từ dữ liệu mở. Nhóm chưa tái lập số của bài báo nào vì chưa có bài cùng bài toán, cùng dữ liệu; tính đúng được kiểm bằng kiểm thử tự động.")
 H("F. Về hạn chế và hướng phát triển", 2)
 QA("Hạn chế lớn nhất của đồ án là gì?", "Xem mục 9. Ba điểm nên nêu trước: giải thích mô hình chứ không phải sự thật; GAT kém VAEP-lite về dự đoán; mô hình không thấy cú sút và cầu thủ không bóng.", "Điểm Shapley giải thích mô hình, mà mô hình thì chưa phải tốt nhất và chỉ thấy phần có bóng trước cú sút.")
 QA("Kết quả này dùng được vào việc gì?", "Xếp hạng đóng góp tấn công có tính đến người triển khai bóng (ví dụ Modrić); xem từng pha bóng ai quan trọng (trang web); tìm cặp cầu thủ bổ trợ hay thay thế nhau. Nên dùng như một góc nhìn bổ sung cho xG + xA, không thay thế.", "Bổ sung cho các chỉ số hiện có: nhận ra người triển khai bóng mà xG + xA bỏ sót.")
-QA("Nếu có thêm thời gian em làm gì?", "Huấn luyện GNN có che ngẫu nhiên cầu thủ để việc bỏ cầu thủ nằm trong phân phối; hiệu chỉnh xác suất; Shapley lấy mẫu cho đồ thị cả trận và dữ liệu tracking; thêm giải đấu (Wyscout); so với PGExplainer.", "Huấn luyện mô hình có che cầu thủ, thử thêm giải đấu và so thêm phương pháp giải thích khác.")
-QA("Làm sao tin được các con số của em?", f"Bước 18 nạp lại mô hình, chạy lại trên cả {T_['n_matches']} trận và so với số đã lưu: {F['checks']['passed']}/{F['checks']['n']} khớp. Có 85 kiểm thử tự động. Trang web tự tính lại Shapley trong trình duyệt và khớp với Python. Mã băm của file mô hình được ghi lại.", "Toàn bộ quy trình chạy lại được và đã được đối chiếu: 29 trên 29 phép chạy lại khớp số đã lưu.")
+QA("Nếu có thêm thời gian em làm gì?", "Huấn luyện GNN có che ngẫu nhiên cầu thủ để việc bỏ cầu thủ nằm trong phân phối; hiệu chỉnh xác suất; Shapley lấy mẫu cho đồ thị cả trận và dữ liệu tracking; thêm giải đấu (Wyscout); nhờ người làm chuyên môn đánh giá.", "Huấn luyện mô hình có che cầu thủ, thử thêm giải đấu và so thêm phương pháp giải thích khác.")
+QA("Làm sao tin được các con số của em?", f"Bước 18 nạp lại mô hình, chạy lại trên cả {T_['n_matches']} trận và so với số đã lưu: {F['checks']['passed']}/{F['checks']['n']} khớp. Có {N_TESTS} hàm kiểm thử tự động. Trang web tự tính lại Shapley trong trình duyệt và khớp với Python. Mã băm của file mô hình được ghi lại.", "Toàn bộ quy trình chạy lại được và đã được đối chiếu: 29 trên 29 phép chạy lại khớp số đã lưu.")
+H("G. Bảng tra: lập luận nào dựa vào bài báo nào", 2)
+P("Mỗi dòng: lập luận của đồ án, bài báo và vị trí trong bài, câu bài báo viết (nguyên văn tiếng Anh, đọc trực tiếp từ bài ngày 30/11 và 01/12/2026; "
+  "phần trong ngoặc vuông là phần nối cho đủ ý). Khi thầy hỏi \"dựa vào đâu\", nêu tên bài, năm và mục. Số liệu tương ứng của đồ án nằm "
+  "ở mục 4.7 của báo cáo tổng kết.")
+T(["Lập luận", "Bài báo và vị trí", "Bài báo viết"], [r[:3] for r in SRC_ROWS], widths=[4.3, 4.3, 8.0], size=8.5)
+P("Bốn điều phải nói kèm khi trích: (1) nhóm dùng cùng khái niệm nhưng công thức có chỗ khác bài gốc (xoá dần cầu thủ thay vì điểm ảnh; "
+  " ổn định đo bằng Spearman giữa hai nửa số trận thay vì tỉ lệ phương sai giữa các mùa; sparsity và stability mức cạnh tính "
+  "khác Yuan et al.); (2) tiêu chí độ phủ chỉ có bài báo cho động cơ, tên tiêu chí là của nhóm; (3) kết quả của Jain & Wallace là trên mô hình ngôn ngữ; (4) bản gốc "
+  "Shapley (1953) chưa được đọc lại, tiên đề hiệu quả ghi theo Lundberg & Lee (2017).")
 
 # ================================================================== 12
 H("12. Bảng tra thuật ngữ")

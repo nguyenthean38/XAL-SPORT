@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Mô tả đề tài</title>
+<style>body{font-family:Arial,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;line-height:1.5;color:#111}table{border-collapse:collapse}td,th{border:1px solid #888;padding:4px 8px;text-align:left;vertical-align:top}</style>
+</head>
+<body>
+<h3>1. Bài toán</h3>
+<p>Một pha tấn công trong bóng đá có nhiều cầu thủ tham gia. Mạng nơ-ron đồ thị (GNN) học từ đồ thị chuyền bóng và dự đoán được xác suất pha bóng dẫn đến cú sút. Tuy nhiên, dự đoán chỉ là một con số cho cả pha bóng, không cho biết cầu thủ nào tạo nên con số đó. Đề tài <strong>giải thích dự đoán của GNN bằng cách chia con số ấy cho từng cầu thủ tham gia</strong>.</p>
+<p><em>Ví dụ (số minh hoạ): mô hình dự đoán pha bóng có xác suất 0,90; khi chưa xét cầu thủ nào, mức nền là 0,15. Phần chênh lệch 0,75 được chia cho năm cầu thủ, chẳng hạn 0,40; 0,20; 0,10; 0,05 và 0, cộng lại đúng bằng 0,75.</em></p>
+
+<h3>2. Mục đích</h3>
+<p>Mục đích cuối cùng là <strong>đánh giá đóng góp tấn công của từng cầu thủ</strong>. Dự đoán là bước trung gian; giải thích là bước chính:</p>
+<p>Đồ thị chuyền bóng → GNN dự đoán xác suất có cú sút → giải thích: chia xác suất cho từng cầu thủ → cộng thành điểm đóng góp của cầu thủ theo trận và theo giải.</p>
+<p>Lời giải thích được dùng để: xếp hạng đóng góp tấn công, kể cả người triển khai bóng mà xG + xA không ghi nhận; xem trong một pha bóng ai là người quan trọng; tìm cặp cầu thủ bổ trợ hoặc thay thế nhau.</p>
+
+<h3>3. Đóng góp của đề tài</h3>
+<p>Đóng góp chính là <strong>phương pháp giải thích</strong>, không phải mô hình dự đoán. Mỗi pha bóng được xem như một trò chơi hợp tác: người chơi là các cầu thủ, giá trị của một nhóm cầu thủ là xác suất mà GNN dự đoán khi chỉ còn nhóm đó. Phần của mỗi cầu thủ là giá trị Shapley, tính <strong>chính xác</strong> bằng cách duyệt mọi nhóm con, vì mỗi pha bóng có nhiều nhất 11 cầu thủ.</p>
+<p><strong>Điều đề tài cần chứng minh:</strong> trên cùng một mô hình GNN và cùng dữ liệu, lời giải thích bằng giá trị Shapley (a) phản ánh đúng mô hình hơn và (b) ổn định hơn lời giải thích bằng GNNExplainer.</p>
+<p>Đề tài không đề xuất kiến trúc GNN mới và không đặt mục tiêu dự đoán tốt hơn các mô hình hiện có; GCN, GATv2, GNNExplainer và giá trị Shapley là các công cụ đã có. Điểm riêng là giải thích ở mức <strong>cầu thủ</strong> và phép chia có các phần cộng lại đúng bằng dự đoán trừ mức nền, khác với hướng giải thích ở mức đường chuyền (cạnh) kết hợp chỉ số mạng (centrality).</p>
+
+<h3>4. Độ đo để chứng minh</h3>
+<p>Độ đo được chọn theo mục đích. Vì mục đích là chia dự đoán của mô hình cho cầu thủ, độ đo chính là lời giải thích <strong>đúng với mô hình</strong> đến đâu.</p>
+<table>
+<tr><th>Câu hỏi</th><th>Độ đo</th><th>Ý nghĩa</th><th>So với</th></tr>
+<tr><td><strong>Lời giải thích có đúng với mô hình không? (chính)</strong></td><td><strong>Deletion AUC, Insertion AUC</strong> (Petsiuk và cộng sự, 2018)</td><td>Bỏ dần cầu thủ được chấm quan trọng nhất: dự đoán giảm càng nhanh thì lời giải thích càng đúng. Thêm dần: dự đoán tăng càng nhanh thì càng đúng</td><td>GNNExplainer, Integrated Gradients, thứ tự ngẫu nhiên</td></tr>
+<tr><td><strong>Lời giải thích có ổn định không? (chính)</strong></td><td>Tương quan Spearman</td><td>Giữa các lần chạy lại, khi thêm nhiễu nhỏ vào đầu vào, giữa các trận của cùng cầu thủ</td><td>GNNExplainer</td></tr>
+<tr><td>Phép chia có cộng đủ không?</td><td>Sai lệch giữa tổng các phần và dự đoán</td><td>Tổng phần của các cầu thủ phải bằng dự đoán trừ mức nền</td><td>Các cách chia khác</td></tr>
+<tr><td>Điểm cầu thủ có ích không?</td><td>Độ phân biệt, tính độc lập (Franks và cộng sự, 2016); khả năng dự báo các trận sau</td><td>Phân biệt được cầu thủ, có thông tin mà các chỉ số cũ chưa có</td><td>xG + xA, xGChain, xT, VAEP</td></tr>
+<tr><td>GNN có đủ tin cậy để giải thích không?</td><td>AUC-ROC, AUC-PR</td><td>Kiểm tra nền trước khi giải thích</td><td>xT, VAEP rút gọn, GCN</td></tr>
+</table>
+<p>Vì vậy cần <strong>bỏ cầu thủ ra khỏi pha bóng</strong>: đó là cách kiểm tra mô hình có thật sự dựa vào cầu thủ ấy không. Có hai cách bỏ được thử (xoá hẳn, hoặc thay bằng cầu thủ trung bình) để kết luận không phụ thuộc vào một cách. Tương quan với xG + xA chỉ là phép kiểm tra phụ. Kết quả không có lợi cho phương pháp đề xuất cũng được báo cáo.</p>
+
+<h3>5. Dữ liệu</h3>
+<p>Dữ liệu sự kiện công khai StatsBomb. UEFA Euro 2024 (51 trận), chia theo trận thành huấn luyện, kiểm định và kiểm tra, dùng để xây dựng và chọn cấu hình. FIFA World Cup 2022 (64 trận) dùng để kiểm thử, mô hình không được huấn luyện hay điều chỉnh trên giải này.</p>
+
+<h3>6. Nội dung thực hiện</h3>
+<ol>
+<li><strong>Dựng đồ thị:</strong> mỗi pha bóng là một đồ thị có hướng, đỉnh là cầu thủ, cạnh là các đường chuyền; kiểm tra việc gộp các đường chuyền có làm mất thông tin không; cắt pha bóng để mô hình không đoán được nhãn từ cách pha bóng kết thúc.</li>
+<li><strong>Dự đoán:</strong> huấn luyện GCN, GATv2; so sánh với xT và VAEP rút gọn; mô hình GNN dùng để giải thích được chọn dựa trên tập kiểm định.</li>
+<li><strong>Giải thích:</strong> tính giá trị Shapley chính xác cho mọi pha bóng; chạy GNNExplainer và Integrated Gradients làm đối chứng.</li>
+<li><strong>Đánh giá lời giải thích</strong> theo bảng ở mục 4, trên World Cup 2022, có khoảng tin cậy.</li>
+<li><strong>Điểm cầu thủ:</strong> cộng thành điểm theo trận, theo giải; đánh giá và so với các chỉ số hiện có.</li>
+</ol>
+
+<h3>7. Sản phẩm</h3>
+<p>Mã nguồn chạy lại được và kiểm thử tự động; bảng so sánh các phương pháp giải thích theo từng độ đo; bảng điểm đóng góp của cầu thủ; biểu đồ chia công cho từng pha bóng; báo cáo và slide.</p>
+
+<h3>8. Phạm vi và giới hạn</h3>
+<p>Lời giải thích cho biết cầu thủ quan trọng thế nào đối với mô hình, không chứng minh quan hệ nhân quả trên sân. Đề tài chỉ dùng dữ liệu sự kiện nên cầu thủ không chạm bóng không được ghi công, và chỉ xét đóng góp tấn công.</p>
+</body>
+</html>

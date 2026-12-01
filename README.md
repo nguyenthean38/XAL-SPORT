@@ -69,6 +69,8 @@ flowchart TD
 | **17** | `17_credit_profile.py` | Hồ sơ nhiều tiêu chí của mọi cách ghi công, kiểm định ghép cặp so với Shapley | `outputs/shapley/credit_profile.csv` |
 | **18** | `18_external_test.py` | Kiểm thử đầy đủ trên World Cup 2022: chạy lại suy luận từ checkpoint và đối chiếu với số đã lưu; độ đo phân loại kèm khoảng tin cậy bootstrap theo trận; bảng v(S) của mọi nhóm con; xoá cầu thủ trên mọi pha bóng; fidelity của GNNExplainer | `outputs/wc2022/full_test/` |
 | **19** | `19_export_web.py` | Xuất kết quả World Cup 2022 thành dữ liệu cho trang web | `web/data/` |
+| **20** | `20_graph_info_loss.py` | Đồ thị possession làm mất thông tin gì: đếm mức gộp cạnh, AUC của GAT và VAEP-lite theo mức gộp và theo số đường chuyền, mô hình cây chẩn đoán có / không có trạng thái cuối của chuỗi (không huấn luyện GNN) | `outputs/info_loss/` |
+| **21** | `21_sequence_variant.py` | Dựng lại đồ thị theo bốn biến thể giữ thêm thông tin (bỏ gộp, thứ tự trên cạnh, thứ tự trên đỉnh, trạng thái cuối), huấn luyện GAT cùng siêu tham số, so dự đoán và so giá trị Shapley với mô hình trên đồ thị gộp | `outputs/sequence/`, `outputs/models/gat_<biến thể>_seed*.pt` |
 | — | `make_report.py` | Dựng báo cáo Word từ các file kết quả | `BaoCaoTongKet_XAI_GNN.docx` |
 
 Ví dụ đầu ra của bước 12: xác suất dẫn đến cú sút của một pha bóng được chia cho từng cầu thủ, các phần cộng lại
@@ -111,6 +113,16 @@ python -X utf8 scripts/12_compare_credit.py config_wc2022.yaml --source-config c
 python -X utf8 scripts/13_sanity_check.py config_wc2022.yaml --source-config config.yaml    # xếp hạng World Cup, đối chiếu giải thưởng FIFA
 python -X utf8 scripts/18_external_test.py config_wc2022.yaml --source-config config.yaml   # kiểm thử đầy đủ trên World Cup (chạy dài: --stage predict | shapley | explainer | report)
 python -X utf8 scripts/19_export_web.py config_wc2022.yaml --source-config config.yaml      # dữ liệu cho web/ ; kiểm: node web/tests/verify_data.mjs
+python -X utf8 scripts/20_graph_info_loss.py      # mức gộp cạnh và ảnh hưởng tới dự đoán (cần 07, 18) -> outputs/info_loss/
+python -X utf8 scripts/21_sequence_variant.py --stage build                    # đồ thị 4 biến thể -> data/processed*/graphs_<biến thể>/
+python -X utf8 scripts/21_sequence_variant.py --stage train --variant agg --seed 42   # đối chứng: phải ra đúng ŷ của bước 07
+python -X utf8 scripts/21_sequence_variant.py --stage train --variant seq --seed 42   # lặp cho multi | seq | seqn | end và seed 42, 43, 44
+python -X utf8 scripts/21_sequence_variant.py --stage eval                     # so dự đoán với đồ thị gộp -> outputs/sequence/comparison.csv
+python -X utf8 scripts/21_sequence_variant.py --stage shapley --variant seq    # (và --variant end) Shapley trên mô hình mới
+python -X utf8 scripts/21_sequence_variant.py --stage agree                    # so Shapley mới với cũ -> outputs/sequence/shapley_*.csv
+python -X utf8 scripts/22_explainer_benchmark.py --stage values   # rồi tune | scores | metrics | edges | stability | report -> outputs/wc2022/explainer_benchmark/
+python -X utf8 scripts/23_indicator_value.py config_wc2022.yaml --source-config config.yaml   # độ phân biệt, độc lập, dự báo -> outputs/wc2022/indicator_value/
+python -X utf8 scripts/tools/build_progress_01_12.py             # báo cáo 01/12: mục đích -> độ đo -> kết quả, trả lời 20 câu hỏi
 python -X utf8 scripts/check_cut_leak.py          # kiểm chứng rò rỉ nhãn theo cách cắt -> outputs/leak_check.csv
 python -X utf8 scripts/check_batched_explainer.py # kiểm chứng giải thích theo lô vs đơn lẻ -> outputs/explanations/batched_vs_single_gat.csv
 python -X utf8 -m pytest tests -q             # kiểm thử
@@ -167,7 +179,9 @@ src/xai_football/
   baselines/xt.py           Expected Threat (Markov 12x8)
   baselines/vaep_lite.py    định giá hành động kiểu VAEP (HistGradientBoosting, P(sút trong 10 hành động))
   graphs/passing_network.py mạng chuyền bóng cả trận + 5 centrality, chuẩn hoá nội bộ đội
-  graphs/possession_graph.py possession -> đồ thị PyG (18 đặc trưng đỉnh, 9 cạnh, 17 đồ thị)
+  graphs/possession_graph.py possession -> đồ thị PyG (18 đặc trưng đỉnh, 9 cạnh, 17 đồ thị); aggregate=False: mỗi đường chuyền một cạnh
+  graphs/info_loss.py       đếm mức gộp của một chuỗi đường chuyền (ba mức: không lặp, lặp người chuyền, có cạnh bị gộp)
+  graphs/sequence_variants.py bốn biến thể đồ thị giữ thêm thông tin: multi, seq, seqn, end (bước 21)
   models/gnn.py             GraphClassifier (GCN / GATv2), chuẩn hoá, lưu/nạp, dự đoán
   explain/metrics.py        fidelity+/−, sparsity, stability, baseline ngẫu nhiên
   explain/gnn_explainer.py  GNNExplainer theo lô (đã sửa hàm mục tiêu), mask cạnh -> cầu thủ
@@ -176,7 +190,7 @@ src/xai_football/
   evaluation.py             độ đo của bước 18: AUC, Brier, ECE, ma trận nhầm lẫn, đường ROC / PR, bootstrap theo trận
   credit.py                 xGChain / xGBuildup, kiểm định ghép cặp, độ ổn định hai nửa và hiệu độ ổn định, phép thử xoá cầu thủ
   hybrid.py                 điểm cầu thủ từ GNNExplainer, phép kết hợp tuyến tính với centrality, grid search α
-scripts/                    các bước chạy tuần tự 01 → 19
+scripts/                    các bước chạy tuần tự 01 → 21
 web/                        trang web tương tác (HTML + JavaScript thuần, không cần máy chủ)
 tests/                      pytest
 outputs/                    kết quả (csv, png, models)
@@ -209,10 +223,22 @@ docs/DESIGN.md              thiết kế & hợp đồng giao diện
 | **GNNExplainer trên mọi pha bóng World Cup** | fidelity+ 0.059 so với ngẫu nhiên 0.049; fidelity− 0.039 so với 0.045 (đều p < 0.001); chạy lại cùng seed cho mask trùng khít |
 | **Giải thưởng cá nhân FIFA World Cup 2022** (5 cầu thủ ngoài khung thành) | Messi hạng 1, Mbappé 2, Modrić 5, Enzo Fernández 36, Giroud 73 trong 323 cầu thủ; 4 / 5 nằm trong nhóm 25% đầu của tuyến (GNNExplainer cũng 4 / 5) |
 | **Độ vững theo seed** (GAT seed 42 / 43 / 44) | Spearman điểm cả giải giữa các seed 0.96–0.98 (Euro và WC); ρ xG+xA test 0.627 / 0.677 / 0.645 |
+| **Mức gộp của đồ thị** (bước 20; A→B, B→A, A→B cho 2 cạnh) | 22.0% possession World Cup (24.5% Euro) có cạnh bị gộp; 9.2% (10.0%) đường chuyền không còn cạnh riêng; tỉ lệ nén trung vị 1.00, lớn nhất 2.25. Không có possession nào ≤ 3 cầu thủ mà ≥ 10 đường chuyền (2 cầu thủ: nhiều nhất 4 đường chuyền) |
+| **Gộp có làm GAT kém đi không** (WC, hiệu AUC-ROC VAEP-lite − GAT) | không lặp +0.030, có cạnh bị gộp +0.079; nhưng khi giữ nguyên số đường chuyền thì phần thua thêm do gộp là −0.019 (CI 95% [−0.057; +0.016]), còn trong các possession không gộp gì thì nhóm ≥ 6 đường chuyền vẫn thua nhiều hơn nhóm 1–2 đường chuyền +0.057 ([+0.038; +0.077]) → nguyên nhân là độ dài chuỗi, không phải phép gộp |
+| **Thông tin nào bị mất** (mô hình cây chẩn đoán, khớp trên train Euro, đo trên WC) | mọi đặc trưng của đồ thị gộp: AUC-ROC 0.906 (GAT 0.915); thêm vị trí bóng cuối cùng (3 số): 0.962 (VAEP-lite 0.961); chỉ 3 số đó: 0.956 |
+| **GAT trên 4 biến thể đồ thị** (bước 21; 3 seed, cùng siêu tham số; AUC-ROC / AUC-PR trên WC) | gộp (mô hình chính) 0.915 / 0.625 · bỏ gộp 0.914 / 0.619 · + thứ tự trên cạnh 0.912 / 0.610 · + thứ tự trên đỉnh 0.916 / 0.616 · **+ trạng thái cuối 0.954 / 0.731** (+0.040, CI 95% [+0.035; +0.044]); huấn luyện lại bản gộp cho đúng ŷ đã lưu (lệch 1e-16) |
+| **So sánh phương pháp giải thích** (bước 22; cùng GAT, World Cup, 7.475 pha bóng; Deletion AUC ↓ / Insertion AUC ↑, đích là lớp được dự đoán) | **Shapley 0.679 / 0.835** · Integrated Gradients 0.685 / 0.833 · GNNExplainer mặt nạ đỉnh (dò tham số) 0.698 / 0.825 · GNNExplainer quy từ cạnh 0.753 / 0.781 · ngẫu nhiên 0.769 / 0.769 · tốt nhất có thể 0.677 / 0.838. Shapley hơn có ý nghĩa 128/128 so sánh với các biến thể GNNExplainer. **Thua**: fidelity+ mức cạnh (0.050 so với 0.062), fidelity không dấu khi xoá hẳn |
+| **Giá trị của điểm cầu thủ** (bước 23; World Cup) | Độ phân biệt: Shapley 0.853, GNNExplainer 0.788, xG + xA 0.663, một mình 0.888 · Tính độc lập khi đã biết 5 chỉ số: 0.447 (GNNExplainer 0.354) · Dự báo xG + xA nửa sau: Shapley 0.613, GNNExplainer 0.594, một mình 0.660 (Shapley **không** hơn) |
+| **Shapley có đổi khi đổi đồ thị không** (WC, seed 42) | giữ thứ tự: khớp mô hình chính 0.86 trong possession, 0.98 cả giải (hai seed của cùng mô hình: 0.80–0.82, 0.96–0.98); ρ xG+xA 0.516 (mô hình chính 0.562). Có trạng thái cuối: 70.1% \|φ\| dồn vào người giữ bóng cuối (mô hình chính 28.7%, chia đều 21.1%); ρ xG+xA 0.293; ổn định 0.50 (0.78) |
 
 Kết luận trung thực: Shapley **không** đứng đầu ở tiêu chí tương quan nào (TreeSHAP trên VAEP-lite và điểm "một mình" ngang hoặc hơn về
 xG+xA; GNNExplainer và PageRank phân biệt người triển khai tốt hơn). Điều chỉ Shapley có là vừa cộng đủ thành dự đoán, vừa chấm mọi
 cầu thủ tham gia, và không yếu rõ ở tiêu chí nào. Bảng đầy đủ: `outputs/shapley/credit_profile.csv` (và bản World Cup).
+
+Về cách biểu diễn (bước 20–21, ngày 30/11/2026): đồ thị gộp có làm mất thông tin, và phần mất có ảnh hưởng tới dự đoán là trạng thái
+cuối của chuỗi (bóng kết thúc ở đâu), không phải việc gộp cạnh hay thứ tự đường chuyền. Đưa nó vào thì GAT tiến sát VAEP-lite nhưng
+điểm Shapley dồn về người giữ bóng cuối và điểm cầu thủ kém đi. Đồ án giữ đồ thị gộp làm đầu vào của mô hình được giải thích; mô hình
+đó vì vậy không phải mô hình dự đoán tốt nhất có thể. Bảng: `outputs/info_loss/`, `outputs/sequence/`.
 
 Thay đổi ngày 25/11/2026 so với bản 21/11: (i) bỏ loạt sút luân lưu ở bước tiền xử lý (`preprocess.drop_shootout`), không đồ thị nào đổi;
 (ii) độ ổn định đo trên điểm cộng dồn gốc của từng cách chấm thay vì điểm đã chuẩn hoá min-max (GNNExplainer 0.65 → 0.75 trên Euro);
@@ -225,4 +251,5 @@ Báo cáo tổng kết: `python -X utf8 scripts/make_report.py` → `BaoCaoTongK
 Slide: `BaoCao_Shapley_XAI_GNN.pptx` (15 trang, lập luận Shapley và trả lời góp ý) dựng bằng `scripts/slides/slide_facts.py` rồi
 `scripts/slides/build_slides_shapley.js`; `BaoCaoGiuaKy_XAI_GNN.pptx` là bộ slide giữa kỳ (Hybrid Centrality), giữ làm lưu trữ.
 Các báo cáo tiến độ tuần: `BaoCaoTienDo_*.docx`, `report_01_09.docx`. Bản 25/11 (`scripts/tools/build_progress_25_11.py`) trả lời hai góp ý của
-giảng viên về báo cáo 21/11 và phân định với khóa luận cùng hướng.
+giảng viên về báo cáo 21/11 và phân định với khóa luận cùng hướng. Bản 30/11 (`scripts/tools/build_progress_30_11.py`) trả lời ba điểm
+của buổi vấn đáp: đồ thị làm mất thông tin gì, vì sao GAT dự đoán kém VAEP-lite, và các công bố quốc tế gần với đề tài.

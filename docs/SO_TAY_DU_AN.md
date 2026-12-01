@@ -483,7 +483,7 @@ Chia xác suất dẫn đến cú sút của một pha bóng cho từng cầu th
 Em đã thử giải thích nó bằng TreeSHAP. Tương quan với xG + xA ngang Shapley, nhưng VAEP-lite chỉ nhìn 3 hành động cuối nên 60% cầu thủ tham gia nhận 0 điểm. GNN nhận cả tập cầu thủ làm đầu vào nên chia được cho mọi người.
 
 **Shapley hơn gì khi tương quan không vượt trội?**
-Nó không hơn về tương quan. Nó là cách duy nhất vừa cộng đủ thành dự đoán vừa chấm mọi cầu thủ, và không yếu rõ ở tiêu chí nào.
+Nó không hơn về tương quan. Nó trung thành với mô hình hơn GNNExplainer (Deletion AUC 0,679 so với 0,698 và 0,753, bước 22), ổn định hơn, cộng đủ thành dự đoán (Integrated Gradients cũng cộng đủ) và chấm mọi cầu thủ; nó thua GNNExplainer ở việc nhận ra người triển khai bóng.
 
 **Sao bỏ Hybrid Centrality?**
 Dò α trên val ra α* = 0, tức PageRank không bổ sung gì. Và trọng số GNNExplainer không cộng thành dự đoán.

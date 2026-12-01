@@ -47,6 +47,8 @@ EDGE_FEATURES = [
     # bổ sung
     "mean_x", "mean_y",  # điểm xuất phát trung bình của đường chuyền
 ]
+# Biến thể giữ trình tự (``aggregate=False``): cùng số chiều, cột 0 là thứ tự thời gian thay cho tỉ trọng.
+EDGE_FEATURES_SEQ = ["t_order", *EDGE_FEATURES[1:]]
 PLAY_PATTERNS = ["Regular Play", "From Corner", "From Free Kick", "From Throw In", "From Counter",
                  "From Goal Kick", "From Keeper", "From Kick Off", "Other"]
 GRAPH_FEATURES = [
@@ -69,13 +71,19 @@ def _bool_array(s: pd.Series) -> np.ndarray:
     return s.fillna(False).astype(bool).to_numpy()
 
 
-def possession_to_graph(row, g: pd.DataFrame) -> Data | None:
+def possession_to_graph(row, g: pd.DataFrame, aggregate: bool = True) -> Data | None:
     """Dựng đồ thị cho 1 possession.
 
     ``row``: dòng của bảng possession (namedtuple hoặc Series, cần ``match_id, possession,
     team, y, play_pattern``); ``g``: sự kiện của đội giữ bóng (đã cắt trước cú sút, đã sắp xếp
     theo thời gian). Trả ``None`` nếu không đủ dữ liệu (không có đường chuyền hợp lệ hoặc
     < 2 cầu thủ).
+
+    ``aggregate=True`` (mặc định, đồ thị dùng trong toàn bộ pipeline): các đường chuyền lặp lại giữa cùng một
+    cặp có hướng gộp thành MỘT cạnh, đặc trưng cạnh là trung bình, cột 0 = tỉ trọng số đường chuyền.
+    ``aggregate=False`` (biến thể giữ trình tự, bước 21): MỖI đường chuyền là một cạnh riêng (đa đồ thị), đặc
+    trưng cạnh là của chính đường chuyền đó, cột 0 = thứ tự thời gian (k / số đường chuyền, k = 1…n). Đỉnh, đặc
+    trưng đỉnh, đặc trưng mức đồ thị và số chiều đặc trưng cạnh giống hệt bản gộp (xem ``EDGE_FEATURES_SEQ``).
     """
     g = g[g["player_id"].notna()]
     if len(g) == 0:
@@ -179,9 +187,11 @@ def possession_to_graph(row, g: pd.DataFrame) -> Data | None:
         X[:, c[name]] /= n_ev
 
     # ---------------- edges ----------------
-    agg: dict[tuple[int, int], np.ndarray] = {}
-    for k in pass_rows:
+    agg: dict[tuple, np.ndarray] = {}
+    for j, k in enumerate(pass_rows):
         key = (idx[int(pid[k])], idx[int(rec[k])])
+        if not aggregate:
+            key = (*key, j)                       # mỗi đường chuyền một khoá riêng → không gộp
         d = agg.get(key)
         if d is None:
             d = agg[key] = np.zeros(len(EDGE_FEATURES), dtype=np.float64)
@@ -195,11 +205,14 @@ def possession_to_graph(row, g: pd.DataFrame) -> Data | None:
         d[6] += float(up[k])
         d[7] += x[k]
         d[8] += y[k]
-    ei = np.array(list(agg.keys()), dtype=np.int64).T                       # [2, E]
+    ei = np.array([key[:2] for key in agg], dtype=np.int64).T                # [2, E]
     ea = np.stack(list(agg.values()))                                        # [E, F_edge] (tổng)
     cnt = ea[:, :1].copy()
     ea = ea / cnt                                                            # trung bình theo cạnh
-    ea[:, 0] = cnt[:, 0] / n_pass                                            # count = tỉ lệ số đường chuyền
+    if aggregate:
+        ea[:, 0] = cnt[:, 0] / n_pass                                        # count = tỉ lệ số đường chuyền
+    else:
+        ea[:, 0] = np.arange(1, n_pass + 1, dtype=np.float64) / n_pass       # t_order = thứ tự thời gian của đường chuyền
 
     # ---------------- graph-level ----------------
     u = np.zeros(len(GRAPH_FEATURES), dtype=np.float64)
@@ -256,16 +269,16 @@ def iter_possessions_fast(events: pd.DataFrame, poss: pd.DataFrame):
 
 
 def build_graph_dataset(events: pd.DataFrame, poss: pd.DataFrame,
-                        return_skipped: bool = False) -> list[Data] | tuple[list[Data], int]:
+                        return_skipped: bool = False, aggregate: bool = True) -> list[Data] | tuple[list[Data], int]:
     """Dựng danh sách ``Data`` cho mọi possession trong ``poss``.
 
     Possession không có đường chuyền hợp lệ (hoặc < 2 cầu thủ) bị bỏ qua; số lượng bỏ qua
-    được ghi log và trả về nếu ``return_skipped=True``.
+    được ghi log và trả về nếu ``return_skipped=True``. ``aggregate``: xem ``possession_to_graph``.
     """
     graphs: list[Data] = []
     skipped = 0
     for row, g in iter_possessions_fast(events, poss):
-        d = possession_to_graph(row, g)
+        d = possession_to_graph(row, g, aggregate=aggregate)
         if d is None:
             skipped += 1
             continue
